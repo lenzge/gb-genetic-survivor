@@ -1,0 +1,4 @@
+; === Enemy data constants ===
+DEF ENEMY_COUNT        EQU 8
+DEF ENEMY_PARAM_COUNT  EQU 7
+DEF ENEMY_STRUCT_SIZE  EQU (2 + ENEMY_PARAM_COUNT + 1) ; y,x + params + statusbyte
