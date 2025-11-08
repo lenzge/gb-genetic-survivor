@@ -19,20 +19,79 @@ EntryPoint:
     cp 144 ; Compare with 144 (start of VBlank) -> sets carry if LY < 144
     jr c, .wait_vblank ; If carry is set, we are still in visible frame, so wait
 
+    ; --- Wait for user input to generate random seed ---
+    ; Keep updating seed with DIV until START is pressed
+.wait_for_start:
+    ld a, [rDIV]
+    ld [wRandomSeed], a    ; Keep updating seed while waiting
+    
+    ; Check for START button
+    ld a, $10              ; Select D-pad buttons
+    ld [rP1], a
+    ld a, [rP1]            ; Read twice for stable value
+    ld a, [rP1]
+    cpl                    ; Complement (pressed bits are now 1)
+    and $0F                ; Mask lower 4 bits
+    ld b, a                ; Save D-pad state
+    
+    ld a, $20              ; Select button inputs
+    ld [rP1], a
+    ld a, [rP1]            ; Read twice
+    ld a, [rP1]
+    cpl
+    and $0F
+    or b                   ; Combine with D-pad
+    and $08                ; Check START button (bit 3)
+    jr z, .wait_for_start  ; If not pressed, keep waiting
+    
+    ld a, $30              ; Deselect buttons
+    ld [rP1], a
+
     ; --- LCD off for safe initialization ---
     ld a, 0 
     ld [rLCDC], a
 
-    ; --- Initialize random seed ---
-    ; Use the DIV register for better randomness (it increments at 16384 Hz)
-    ld a, [rDIV]
-    or a              ; Check if it's zero
-    jr nz, .seed_ok   ; If not zero, use it
-    ld a, $B7         ; If zero, use a non-zero default
-.seed_ok:
-    ld [wRandomSeed], a
+    ; --- Copy the enemy tile ---
+    ld de, Enemy
+    ld hl, $8000
+    ld bc, EnemyEnd - Enemy
+    call Memcopy
 
+    ; --- Initialize enemies ---
     call initEnemies
+
+    ; --- Clear OAM RAM ---
+    ld a, 0
+    ld b, 160 ; OAM RAM size (counter)
+    ld hl, _OAMRAM ; startaddress of OAM RAM
+ClearOam:
+    ld [hli], a ; copy 0 in each OAM byte
+    dec b 
+    jp nz, ClearOam ; if b not zero, repeat
+
+    ; Draw an object (enemy) in OAM RAM
+    ld hl, _OAMRAM
+    ld de, EnemyData
+    ld b, ENEMY_COUNT
+.draw_enemy:
+    ld a, [de]        ; Y position (byte 0)
+    ld [hli], a       ; write Y position
+    inc de
+    ld a, [de]        ; X position (byte 1)
+    ld [hli], a       ; write X position
+    inc de
+    ld a, 0
+    ld [hli], a       ; tile index
+    ld [hli], a       ; attributes
+    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte
+    ld a, ENEMY_PARAM_COUNT + 1  ; parameters + status byte
+    add a, e          ; Add to E (low byte of DE)
+    ld e, a           ; Store back in E
+    jr nc, .no_carry  ; If no carry, skip
+    inc d             ; If carry, increment D (high byte)
+.no_carry:
+    dec b
+    jr nz, .draw_enemy
 
     ; --- LCD on ---
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON ; constants : turn on LCD (bit 7) and background (bit 0) and object (bit 1) | bitwise OR
@@ -55,4 +114,30 @@ MainLoop:
     jp MainLoop          ; Infinite loop
 
 
-; Functions
+; === Functions ===
+
+; Copy bytes from one area to another.
+; @param de: Source
+; @param hl: Destination
+; @param bc: Length
+Memcopy:
+    ld a, [de] ; copy tile from de to hl
+    ld [hli], a ; hl is auto-incremented
+    inc de
+    dec bc
+    ld a, b ; check if bc is zero (but in two steps because 16bit can't be checked directly)
+    or a, c ; if one of its non-zero, nz flag is set
+    jp nz, Memcopy ; if not zero, repeat
+    ret ; return to where the function is called from
+
+; === Tiles ===
+Enemy:
+    dw `00033000
+    dw `00322300
+    dw `03222230
+    dw `03222230
+    dw `00322300
+    dw `00033000
+    dw `00000000
+    dw `00000000
+EnemyEnd:
