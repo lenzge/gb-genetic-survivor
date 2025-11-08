@@ -57,9 +57,26 @@ EntryPoint:
     ld bc, EnemyEnd - Enemy
     call Memcopy
 
+    ; --- Copy the player tile ---
+    ld de, Player
+    ld hl, $8010
+    ld bc, PlayerEnd - Player
+    call Memcopy
+
     ; --- Initialize enemies ---
     call initEnemies
 
+    ; --- Initialize player ---
+    ld hl, PlayerData
+    ld a, 72 + 16
+    ld [hl], a         ; Y position
+    inc hl
+    ld a, 80 + 8
+    ld [hl], a         ; X position
+    inc hl
+    ld a, 0
+    ld [hl], a         ; statusbyte
+    
     ; --- Clear OAM RAM ---
     ld a, 0
     ld b, 160 ; OAM RAM size (counter)
@@ -92,6 +109,18 @@ ClearOam:
 .no_carry:
     dec b
     jr nz, .draw_enemy
+
+    ; draw player
+    ld de, PlayerData
+    ld a, [de]          ; Y position
+    ld [hli], a         ; write Y position
+    inc de
+    ld a, [de]          ; X position
+    ld [hli], a         ; write X position
+    ld a, 1
+    ld [hli], a         ; tile index
+    ld a, 0
+    ld [hli], a         ; attributes
 
     ; --- LCD on ---
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON ; constants : turn on LCD (bit 7) and background (bit 0) and object (bit 1) | bitwise OR
@@ -141,3 +170,14 @@ Enemy:
     dw `00000000
     dw `00000000
 EnemyEnd:
+
+Player:
+    dw `00033000
+    dw `00311300
+    dw `03111130
+    dw `03131130
+    dw `03111130
+    dw `03111130
+    dw `00311300
+    dw `00033000
+PlayerEnd:
