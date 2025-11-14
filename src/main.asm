@@ -65,17 +65,6 @@ EntryPoint:
 
     ; --- Initialize enemies ---
     call initEnemies
-
-    ; --- Initialize player ---
-    ld hl, PlayerData
-    ld a, 72 + 16
-    ld [hl], a         ; Y position
-    inc hl
-    ld a, 80 + 8
-    ld [hl], a         ; X position
-    inc hl
-    ld a, 0
-    ld [hl], a         ; statusbyte
     
     ; --- Clear OAM RAM ---
     ld a, 0
@@ -86,8 +75,19 @@ ClearOam:
     dec b 
     jp nz, ClearOam ; if b not zero, repeat
 
-    ; Draw an object (enemy) in OAM RAM
+    ; Draw an objects (player and enemy) in OAM RAM
     ld hl, _OAMRAM
+
+; draw player
+    ld a, PLAYER_SCREEN_Y          ; Y position
+    ld [hli], a         ; write Y position
+    ld a, PLAYER_SCREEN_X          ; X position
+    ld [hli], a         ; write X position
+    ld a, 1
+    ld [hli], a         ; tile index
+    ld a, 0
+    ld [hli], a         ; attributes
+
     ld de, EnemyData
     ld b, ENEMY_COUNT
 .draw_enemy:
@@ -110,18 +110,6 @@ ClearOam:
     dec b
     jr nz, .draw_enemy
 
-    ; draw player
-    ld de, PlayerData
-    ld a, [de]          ; Y position
-    ld [hli], a         ; write Y position
-    inc de
-    ld a, [de]          ; X position
-    ld [hli], a         ; write X position
-    ld a, 1
-    ld [hli], a         ; tile index
-    ld a, 0
-    ld [hli], a         ; attributes
-
     ; --- LCD on ---
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON ; constants : turn on LCD (bit 7) and background (bit 0) and object (bit 1) | bitwise OR
     ld [rLCDC], a ; LCD Control Register
@@ -132,6 +120,13 @@ ClearOam:
     ld a, %11100100
     ld [rOBP0], a ; Object Palette register     
 
+    ; initialize variables
+    xor a
+    ld [wCurKeys], a
+    ld [wNewKeys], a
+    ld [wPlayerX], a
+    ld [wPlayerY], a
+
 MainLoop:
     ; Wait for start of VBlank (new frame)
 .wait_vblank2:
@@ -139,7 +134,88 @@ MainLoop:
     cp 144
     jr c, .wait_vblank2
 
-    call UpdateEnemies   ; Enemy logic
+    ; Check the current keys every frame and move left or right.
+    call UpdateKeys
+
+    ; Player movement in world coordinates
+CheckLeft:
+    ld a, [wCurKeys] ; wCurKeys holds the current state of the buttons, 0 for pressed, 1 for unpressed
+    and a, PADF_LEFT ; Mask out all but the left button
+    jp z, CheckRight ; If left button is not pressed (-> 1) and operation results in zero, jump to check right button
+Left:
+    ; world_x += PLAYER_SPEED
+    ld a,[wPlayerX]
+    add PLAYER_SPEED
+    ld [wPlayerX],a
+    jp AfterMove
+CheckRight:
+    ld a, [wCurKeys]
+    and a, PADF_RIGHT
+    jp z, AfterMove
+Right:
+    ; world_x -= PLAYER_SPEED
+    ld a,[wPlayerX]
+    sub PLAYER_SPEED
+    ld [wPlayerX],a
+AfterMove:
+
+    ; Update camera position based on player position
+    ld a, [wPlayerX]
+    sub PLAYER_SCREEN_X
+    ld [wCameraX], a   
+    ld a, [wPlayerY]
+    sub PLAYER_SCREEN_Y
+    ld [wCameraY], a   
+
+    ; Write camera to scroll registers
+    ld a, [wCameraX]
+    ld [rSCX], a
+    ld a, [wCameraY]
+    ld [rSCY], a
+
+    ; Draw player sprite in middle of the screen
+    ld hl, _OAMRAM
+    ld a, PLAYER_SCREEN_Y          ; Y position
+    ld [hl], a         ; write Y position
+    inc hl
+    ld a, PLAYER_SCREEN_X          ; X position
+    ld [hl], a         ; write X position
+
+    ; update enemy positions
+    ; Draw an objects (enemy) in OAM RAM
+    ld hl, _OAMRAM
+    ld de, EnemyData
+    ld c, ENEMY_COUNT
+    inc hl
+    inc hl
+.draw_enemy:
+    ld a, [hl]        ; Y position (byte 0)
+    ; subtract camera_y → screen_y
+    ld b,a
+    ld a, [wCameraY]
+    cpl
+    inc a
+    add b           ; A = world_y - camera_y
+    ld [hli], a       ; write Y position
+    ; and x position
+    ld a, [hl] 
+    ld b,a
+    ld a, [wCameraX]
+    cpl
+    inc a
+    add b           ; A = world_x - camera_x
+    ld [hli], a       ; write X position
+    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte
+    ld a, ENEMY_PARAM_COUNT + 1  ; parameters + status byte
+    add a, e          ; Add to E (low byte of DE)
+    ld e, a           ; Store back in E
+    jr nc, .no_carry  ; If no carry, skip
+    inc d             ; If carry, increment D (high byte)
+.no_carry:
+    dec c
+    jr nz, .draw_enemy
+
+
     jp MainLoop          ; Infinite loop
 
 
@@ -158,6 +234,43 @@ Memcopy:
     or a, c ; if one of its non-zero, nz flag is set
     jp nz, Memcopy ; if not zero, repeat
     ret ; return to where the function is called from
+
+; --- Input Handling ---
+UpdateKeys:
+  ; Poll half the controller
+  ld a, P1F_GET_BTN
+  call .onenibble
+  ld b, a ; B7-4 = 1; B3-0 = unpressed buttons
+
+  ; Poll the other half
+  ld a, P1F_GET_DPAD
+  call .onenibble
+  swap a ; A7-4 = unpressed directions; A3-0 = 1
+  xor a, b ; A = pressed buttons + directions
+  ld b, a ; B = pressed buttons + directions
+
+  ; And release the controller
+  ld a, P1F_GET_NONE
+  ldh [rP1], a
+
+  ; Combine with previous wCurKeys to make wNewKeys
+  ld a, [wCurKeys]
+  xor a, b ; A = keys that changed state
+  and a, b ; A = keys that changed to pressed
+  ld [wNewKeys], a
+  ld a, b
+  ld [wCurKeys], a
+  ret
+
+.onenibble
+  ldh [rP1], a ; switch the key matrix
+  call .knownret ; burn 10 cycles calling a known ret
+  ldh a, [rP1] ; ignore value while waiting for the key matrix to settle
+  ldh a, [rP1]
+  ldh a, [rP1] ; this read counts
+  or a, $F0 ; A7-4 = 1; A3-0 = unpressed keys
+.knownret
+  ret
 
 ; === Tiles ===
 Enemy:
