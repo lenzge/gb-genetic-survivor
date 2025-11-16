@@ -14,6 +14,7 @@ init_enemies:
     jr c, .y_ok                 ; If < 155, OK
     sub 4                       ; Fix because of sprite size (8 pixels)
 .y_ok:
+    sub a, PLAYER_SCREEN_Y      ; Recalculate to camera-relative (so that enemies spawn within the visible area around the player)
     ld [hl], a                  ; Store Y in byte 0 of the enemy
     inc hl                      ; Move to the next byte
 
@@ -25,6 +26,7 @@ init_enemies:
     jr c, .x_ok                 ; If < 164, OK
     sub 4                       ; Fix because of sprite size (8 pixels)
 .x_ok:
+    sub a, PLAYER_SCREEN_X      ; Recalculate to camera-relative (so that enemies spawn within the visible area around the player)
     ld [hl], a                  ; Store X in byte 1 of the enemy
     inc hl                      ; Move to the next byte
     ; --- Parameters---
