@@ -143,9 +143,9 @@ CheckLeft:
     and a, PADF_LEFT ; Mask out all but the left button
     jp z, CheckRight ; If left button is not pressed (-> 1) and operation results in zero, jump to check right button
 Left:
-    ; world_x += PLAYER_SPEED
+    ; world_x -= PLAYER_SPEED
     ld a,[wPlayerX]
-    add PLAYER_SPEED
+    sub PLAYER_SPEED
     ld [wPlayerX],a
     jp AfterMove
 CheckRight:
@@ -153,9 +153,9 @@ CheckRight:
     and a, PADF_RIGHT
     jp z, AfterMove
 Right:
-    ; world_x -= PLAYER_SPEED
+    ; world_x += PLAYER_SPEED
     ld a,[wPlayerX]
-    sub PLAYER_SPEED
+    add PLAYER_SPEED
     ld [wPlayerX],a
 AfterMove:
 
@@ -183,29 +183,36 @@ AfterMove:
 
     ; update enemy positions
     ; Draw an objects (enemy) in OAM RAM
-    ld hl, _OAMRAM
+    ld hl, _OAMRAM + 4  ; Skip player sprite (4 bytes: Y, X, tile, attr)
     ld de, EnemyData
     ld c, ENEMY_COUNT
-    inc hl
-    inc hl
 .draw_enemy:
-    ld a, [hl]        ; Y position (byte 0)
+    ; Read Y position from EnemyData
+    ld a, [de]        ; Y position from enemy data
+    inc de
     ; subtract camera_y → screen_y
-    ld b,a
+    ld b, a
     ld a, [wCameraY]
     cpl
     inc a
     add b           ; A = world_y - camera_y
-    ld [hli], a       ; write Y position
-    ; and x position
-    ld a, [hl] 
-    ld b,a
+    ld [hli], a       ; write Y position to OAM
+    
+    ; Read X position from EnemyData
+    ld a, [de]        ; X position from enemy data
+    inc de
+    ld b, a
     ld a, [wCameraX]
     cpl
     inc a
     add b           ; A = world_x - camera_x
-    ld [hli], a       ; write X position
-    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte
+    ld [hli], a       ; write X position to OAM
+    
+    ; Skip tile index and attributes in OAM (already set during init)
+    inc hl
+    inc hl
+    
+    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte in EnemyData
     ld a, ENEMY_PARAM_COUNT + 1  ; parameters + status byte
     add a, e          ; Add to E (low byte of DE)
     ld e, a           ; Store back in E
