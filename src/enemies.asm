@@ -1,13 +1,13 @@
-
 SECTION "EnemyCode", ROM0
 
-initEnemies:
+init_enemies:
     ld hl, EnemyData            ; address of EnemyData
     ld b, ENEMY_COUNT           ; number of enemies
 .init_loop:
     ; The position is very concentrated in the corners, but this is ok for now (maybe interesting for the game anyways?)
     ; --- Y-Position (16-159, fully visible) ---
     call Random8                ; a = random value 0–255
+                                ; only mask if over 159?
     and $8F                     ; Mask to 0-143
     add a, 16                   ; Add offset: 16-159
     cp 155                      ; Check if >= 155
@@ -45,7 +45,74 @@ initEnemies:
 
     ret
 
-UpdateEnemies:
+update_enemies:
     ret
+
+init_enemy_sprites:
+; Enemy sprites: skip Y/X, set tile index and attributes
+    ld de, EnemyData
+    ld b, ENEMY_COUNT
+.init_enemy_sprite:
+    inc hl              ; skip Y position
+    inc hl              ; skip X position
+    ld a, 0             ; enemy tile index
+    ld [hli], a         
+    ld [hli], a         ; attributes
+    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte
+    ld a, ENEMY_PARAM_COUNT + 1  ; parameters + status byte
+    add a, e          ; Add to E (low byte of DE)
+    ld e, a           ; Store back in E
+    jr nc, .no_carry  ; If no carry, skip
+    inc d             ; If carry, increment D (high byte)
+.no_carry:
+    dec b
+    jr nz, .init_enemy_sprite
+
+    ret
+
+draw_enemies:
+    ; update enemy positions
+    ; Draw an objects (enemy) in OAM RAM
+    
+    ld de, EnemyData
+    ld c, ENEMY_COUNT
+.draw_enemy:
+    ; Read Y position from EnemyData
+    ld a, [de]          ; Y position from enemy data
+    inc de
+    ; subtract camera_y → screen_y
+    ld b, a
+    ld a, [wCameraY]
+    cpl
+    inc a
+    add b               ; A = world_y - camera_y
+    ld [hli], a         ; write Y position to OAM
+    
+    ; Read X position from EnemyData
+    ld a, [de]          ; X position from enemy data
+    inc de
+    ld b, a
+    ld a, [wCameraX]
+    cpl
+    inc a
+    add b               ; A = world_x - camera_x
+    ld [hli], a         ; write X position to OAM
+    
+    ; Skip tile index and attributes in OAM (already set during init)
+    inc hl
+    inc hl
+    
+    ; Skip over the parameter bytes (ENEMY_PARAM_COUNT) and status byte in EnemyData
+    ld a, ENEMY_PARAM_COUNT + 1  ; parameters + status byte
+    add a, e          ; Add to E (low byte of DE)
+    ld e, a           ; Store back in E
+    jr nc, .no_carry  ; If no carry, skip
+    inc d             ; If carry, increment D (high byte)
+.no_carry:
+    dec c
+    jr nz, .draw_enemy
+
+    ret
+
 
 
