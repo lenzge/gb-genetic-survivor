@@ -13,3 +13,4 @@ DEF PLAYER_STRUCT_SIZE EQU 3    ; Structure: Y, X, Status (can be expanded later
 DEF PLAYER_SCREEN_X    EQU 80   ; Center of screen X (160 / 2)
 DEF PLAYER_SCREEN_Y    EQU 72   ; Center of screen Y (144 / 2)
 DEF PLAYER_SPEED       EQU 2    ; Pixels per frame movement speed
+DEF PLAYER_ANIM_SPEED  EQU 10   ; Animation speed (higher = slower)
