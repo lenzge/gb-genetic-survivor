@@ -14,177 +14,288 @@ SECTION "Header", ROM0[$0100]
 
 SECTION "Main", ROM0[$0150]
 
+; === Entry Point ===
+
 entry_point:
-    ; --- Wait until current frame ends ---
-.wait_vblank:
-    ld a, [rLY] ; Read current scanline
-    cp 144 ; Compare with 144 (start of VBlank) -> sets carry if LY < 144
-    jr c, .wait_vblank ; If carry is set, we are still in visible frame, so wait
+; --- Init stack pointer ---
+    ; Essential! The Stack Pointer (SP) determines where return addresses are saved
+    ; $E000 is the top of WRAM (Working RAM)
+    ld sp, $E000
 
-    ; --- Wait for user input to generate random seed ---
-    ; Keep updating seed with DIV until START is pressed
-    call wait_for_start
 
-    ; --- LCD off for safe initialization ---
+; --- Wait until current frame ends ---
+    ; We don't know where the drawing beam (LY) is when the Game Boy turns on
+    ; We must wait for VBlank (LY >= 144) before turning off the LCD
+    ; to prevent physical damage to the screen hardware
+    .wait_vblank:
+    ld a, [rLY]             ; Read current scanline
+    cp 144                  ; Compare with 144 (start of VBlank) -> sets carry if LY < 144
+    jr c, .wait_vblank      ; If carry is set, we are still in visible frame, so wait
+
+
+; --- LCD off for safe initialization ---
+    ; Now it is safe to turn off the LCD
+    ; This gives us unlimited VRAM access to load tiles
     ld a, 0 
     ld [rLCDC], a
 
-    ; --- Copy the enemy tile ---
+
+; --- Copy DMA Routine in HRAM ---
+    ; The DMA transfer (OAM copy) blocks WRAM/ROM.
+    ; The CPU can only read from HRAM (High RAM) during DMA
+    ; **Look up Wiki for more Info**
+    call InitDMA
+
+
+; --- Wait for user input to generate random seed ---
+    ; We use this randomness to seed our RNG
+    call wait_for_start
+
+
+; --- Copy Tiles (Indices 0 to 5) ---
+
+    ; 0: Enemy
     ld de, enemy_tile
     ld hl, $8000
     ld bc, enemy_tile_end - enemy_tile
     call memcopy
 
-    ; --- Copy the player tile ---
+    ; 1: Player
     ld de, player_tile
     ld hl, $8010
     ld bc, player_tile_end - player_tile
     call memcopy
 
-    ; --- Initialize enemies ---
+    ; 2: Grass Small
+    ld de, tile_grass_small
+    ld hl, $8020
+    ld bc, tile_grass_small_end - tile_grass_small
+    call memcopy
+
+    ; 3: Pebble
+    ld de, tile_pebble
+    ld hl, $8030
+    ld bc, tile_pebble_end - tile_pebble
+    call memcopy
+
+    ; 4: Grass Medium
+    ld de, tile_grass_med
+    ld hl, $8040
+    ld bc, tile_grass_med_end - tile_grass_med
+    call memcopy
+
+    ; 5: Empty
+    ld de, tile_empty
+    ld hl, $8050
+    ld bc, tile_empty_end - tile_empty
+    call memcopy
+
+    ; --- Copy Background Map ---
+    ld de, BackgroundMap
+    ld hl, $9800
+    ld bc, BackgroundMapEnd - BackgroundMap
+    call memcopy
+
+
+; --- Initialize enemies ---
+    ; Sets random positions in the 16-bit world
     call init_enemies
     
-    ; --- Clear OAM RAM ---
-    ld a, 0
-    ld b, 160 ; OAM RAM size (counter)
-    ld hl, _OAMRAM ; startaddress of OAM RAM
-clear_oam:
-    ld [hli], a ; copy 0 in each OAM byte
-    dec b 
-    jp nz, clear_oam ; if b not zero, repeat
 
-    ; --- Initialize OAM sprite attributes ---
+; --- Clear OAM RAM ---
+    ; Good practice: Clean the sprite table before starting to avoid garbage pixels
+    ld a, 0
+    ld b, 160               ; OAM RAM size (40 sprites * 4 bytes)
+    ld hl, _OAMRAM          ; Start address of OAM RAM ($C000)
+    clear_oam:
+    ld [hli], a             ; Copy 0 in each OAM byte and increment HL
+    dec b 
+    jp nz, clear_oam        ; If b not zero, repeat
+
+
+; --- Initialize OAM sprite attributes ---
+    ; Sets tile IDs and flags, but NOT X/Y positions (those are dynamic)
     ld hl, _OAMRAM
     call init_player_sprite
     call init_enemy_sprites
 
-    ; --- LCD on ---
-    ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON ; constants : turn on LCD (bit 7) and background (bit 0) and object (bit 1) | bitwise OR
-    ld [rLCDC], a ; LCD Control Register
 
-    ; --- Set palettes ---
-    ld a, %11100100 ; set color palette
-    ld [rBGP], a ; Background Palette register
+; --- LCD on ---
+    ; Turn screen back on with specific layers enabled.
+    ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON | LCDCF_BG8000  ; Turn on LCD + BG layer + OBJ (Sprite) layer + BG8000
+    ld [rLCDC], a                                             ; LCD Control Register
+
+
+; --- Set palettes ---
+    ; Standard black/white palette mapping
+    ld a, %11100100         ; Set color palette (11=Black, 10=DarkGrey, 01=Grey, 00=White)
+    ld [rBGP], a            ; Background Palette register
     ld a, %11100100
-    ld [rOBP0], a ; Object Palette register     
+    ld [rOBP0], a           ; Object Palette register     
 
-    ; --- Initialize variables ---
-    xor a
+
+; --- Initialize variables ---
+    xor a                   ; Quick way to set A = 0
     ld [wCurKeys], a
     ld [wNewKeys], a
     ld [wPlayerX], a
     ld [wPlayerY], a
 
 
-; === Main Loop ===
+
+;=== Main Loop ===
+
 main_loop:
-    ; Update game logic (doesn't touch LCD registers)
+; ------------------------------------------------------------------
+    ; PHASE 1: LOGIC (happens while picture is being drawn)
+    ; We have about 70,000 CPU cycles here
+    ; We calculate everything for the NEXT frame
+    ; DO NOT access VRAM (Video RAM) or OAM hardware registers here
+; ------------------------------------------------------------------
+
+; Update game logic (doesn't touch LCD registers)
     call update_keys
     call update_player
+
+
+; --- Enemy Logic ---
+    call update_enemies   
+
+
+; Calculate where the camera is looking (World coordinates) (not yet send to LCD)
+    call update_camera_variables 
+
+
+; --- SPRITE PREPARATION ---
+    ; Calculate screen positions and write to SHADOW OAM ($C000 in WRAM)
+    ; This includes the anti-ghosting math **Look up Wiki for more Info**
+    ld hl, _OAMRAM
+    call draw_player
     
-    ; Wait for start of VBlank (new frame)
-.wait_vblank:
+    ld hl, _OAMRAM + 4          ; Offset +4 to skip player sprite
+    call draw_enemies
+
+
+
+; ------------------------------------------------------------------
+    ; PHASE 2: RENDERING (happens in VBlank)
+    ; The screen has finished drawing line 143
+    ; We have a very short window (~4,500 cycles) to update hardware registers
+; ------------------------------------------------------------------
+
+; Wait for start of VBlank (New Frame)
+    .wait_vblank:
     ld a, [rLY]
     cp 144
     jr c, .wait_vblank
 
-    ; Now we're in VBlank - safe to update LCD registers and OAM
-    call update_camera      ; Updates rSCX/rSCY
-    
-    ; Draw the player in OAM RAM
-    ld hl, _OAMRAM
-    call draw_player
-    
-    ; Draw enemies
-    ld hl, _OAMRAM + 4  ; Skip player sprite (4 bytes: Y, X, tile, attr)
-    call draw_enemies
 
-    jp main_loop          ; Infinite loop
+; Copy sprites to hardware (calls routine in HRAM)
+    ; Takes ~160 microseconds
+    call $FF80          ; Address where InitDMA copied code
+
+
+; Set camera hardware registers (SCX/SCY)
+    call update_camera_hardware
+
+
+    jp main_loop        ; Infinite loop
+
 
 
 ; === Functions ===
 
-; Copy bytes from one area to another.
+; Copy bytes from one area to another
 ; @param de: Source
 ; @param hl: Destination
 ; @param bc: Length
 memcopy:
-    ld a, [de] ; copy tile from de to hl
-    ld [hli], a ; hl is auto-incremented
-    inc de
-    dec bc
-    ld a, b ; check if bc is zero (but in two steps because 16bit can't be checked directly)
-    or a, c ; if one of its non-zero, nz flag is set
-    jp nz, memcopy ; if not zero, repeat
-    ret ; return to where the function is called from
+    ld a, [de]          ; Copy byte from Source
+    ld [hli], a         ; Paste to Dest + Auto-inc HL
+    inc de              ; Manually inc DE
+    dec bc              ; Decrease counter
+    ld a, b             ; Check if BC is zero (16-bit check) (but in two steps because 16bit can't be checked directly)
+    or a, c             ; OR combines bits: if result is not zero, BC wasn't zero (if one of its non-zero, nz flag is set)
+    jp nz, memcopy      ; If not zero, repeat
+    ret                 
+
 
 ; --- Wait for START button to be pressed ---
 wait_for_start:
     ld a, [rDIV]
-    ld [wRandomSeed], a    ; Keep updating seed while waiting
+    ld [wRandomSeed], a    ; Keep updating seed based on timer while waiting
     
-    ; Check for START button
-    ld a, $10              ; Select D-pad buttons
+
+; Check for START button using the Matrix
+    ld a, $10              ; Select P14 (Direction keys) - unused here but good reset
     ld [rP1], a
     ld a, [rP1]            ; Read twice for stable value
     ld a, [rP1]
-    cpl                    ; Complement (pressed bits are now 1)
+    cpl                    ; Invert bits (0=pressed becomes 1=pressed)
     and $0F                ; Mask lower 4 bits
     ld b, a                ; Save D-pad state
     
-    ld a, $20              ; Select button inputs
+    ld a, $20              ; Select P15 (Action buttons: A, B, Select, Start)
     ld [rP1], a
-    ld a, [rP1]            ; Read twice
+    ld a, [rP1]            ; Read twice for stable value
     ld a, [rP1]
     cpl
     and $0F
     or b                   ; Combine with D-pad
-    and $08                ; Check START button (bit 3)
-    jr z, wait_for_start     ; If not pressed, keep waiting
+    and $08                ; Check START button (bit 3 of action buttons)
+    jr z, wait_for_start   ; If Zero flag set (result 0), Start not pressed (If not pressed, keep waiting)
     
-    ld a, $30              ; Deselect buttons
+    ld a, $30              ; Reset P1, Deselect buttons
     ld [rP1], a
 
     ret
 
+
 ; --- Input Handling ---
+
 update_keys:
-  ; Poll half the controller
-  ld a, P1F_GET_BTN
-  call .onenibble
-  ld b, a ; B7-4 = 1; B3-0 = unpressed buttons
+; Poll half the controller (Action buttons)
+    ld a, P1F_GET_BTN
+    call .onenibble
+    ld b, a               ; B7-4 = 1; B3-0 = unpressed buttons
 
-  ; Poll the other half
-  ld a, P1F_GET_DPAD
-  call .onenibble
-  swap a ; A7-4 = unpressed directions; A3-0 = 1
-  xor a, b ; A = pressed buttons + directions
-  ld b, a ; B = pressed buttons + directions
 
-  ; And release the controller
-  ld a, P1F_GET_NONE
-  ldh [rP1], a
+; Poll the other half (Directions)
+    ld a, P1F_GET_DPAD
+    call .onenibble
+    swap a                ; Move lower nibble to upper nibble (A7-4 = unpressed directions; A3-0 = 1)
+    xor a, b              ; Combine and detect changes (A = pressed buttons + directions)
+    ld b, a               ; B = currently pressed buttons + directions
 
-  ; Combine with previous wCurKeys to make wNewKeys
-  ld a, [wCurKeys]
-  xor a, b ; A = keys that changed state
-  and a, b ; A = keys that changed to pressed
-  ld [wNewKeys], a
-  ld a, b
-  ld [wCurKeys], a
-  ret
 
-.onenibble
-  ldh [rP1], a ; switch the key matrix
-  call .knownret ; burn 10 cycles calling a known ret
-  ldh a, [rP1] ; ignore value while waiting for the key matrix to settle
-  ldh a, [rP1]
-  ldh a, [rP1] ; this read counts
-  or a, $F0 ; A7-4 = 1; A3-0 = unpressed keys
-.knownret
-  ret
+; And release the controller
+    ld a, P1F_GET_NONE
+    ldh [rP1], a
 
-; === Tiles ===
+
+; Combine with previous wCurKeys to make wNewKeys
+    ld a, [wCurKeys]
+    xor a, b              ; A = keys that changed state since the last frame
+    and a, b              ; A = keys that changed AND are now pressed (Rising Edge)
+    ld [wNewKeys], a
+    ld a, b
+    ld [wCurKeys], a
+    ret
+
+    .onenibble
+    ldh [rP1], a          ; Switch the key matrix
+    call .knownret        ; Burn 10 cycles calling a known ret to let voltage settle
+    ldh a, [rP1]          ; Ignore value while waiting for the key matrix to settle
+    ldh a, [rP1]
+    ldh a, [rP1]          ; This read counts
+    or a, $F0             ; Mask upper bits (A7-4 = 1; A3-0 = unpressed keys)
+    .knownret
+    ret
+
+
+
+; === Object Tiles ===
+
 enemy_tile:
     dw `00033000
     dw `00322300
@@ -194,7 +305,7 @@ enemy_tile:
     dw `00033000
     dw `00000000
     dw `00000000
-enemy_tile_end:
+    enemy_tile_end:
 
 player_tile:
     dw `00033000
@@ -205,4 +316,95 @@ player_tile:
     dw `03111130
     dw `00311300
     dw `00033000
-player_tile_end:
+    player_tile_end:
+
+
+; === Background Tiles ===
+
+; Index 02
+tile_grass_small:
+    dw `00000000
+    dw `00000000
+    dw `00010000
+    dw `00010000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    tile_grass_small_end:
+
+; Index 03
+tile_pebble:
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00001000
+    tile_pebble_end:
+
+; Index 04
+tile_grass_med:
+    dw `00000000
+    dw `00000000
+    dw `00100100
+    dw `00111100
+    dw `00011000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    tile_grass_med_end:
+
+; Index 05
+tile_empty:
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    tile_empty_end:
+
+
+; === Background Map Data ===
+; $05 = empty, $02 = small gras, $03 = pebble, $04 = med grass
+
+BackgroundMap:
+    db $05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05
+    db $05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05
+    db $05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$04,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$04,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$03,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    db $05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$02,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    BackgroundMapEnd:        
+

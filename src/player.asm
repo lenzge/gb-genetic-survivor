@@ -1,66 +1,117 @@
+
+
 SECTION "PlayerCode", ROM0
 
 init_player_sprite:
     ; Player sprite: skip Y/X, set tile index and attributes
-    inc hl              ; skip Y position
-    inc hl              ; skip X position
-    ld a, 1             ; player tile index
+    inc hl              ; Skip Y position (OAM byte 0)
+    inc hl              ; Skip X position (OAM byte 1)
+    ld a, 1             ; Player tile index
     ld [hli], a         
-    ld a, 0             ; attributes
+    ld a, 0             ; Attributes (palette, priority, flip)
     ld [hli], a  
-
     ret
 
+
 update_player:
-    ; Player movement in world coordinates
-.check_left:
-    ld a, [wCurKeys] ; wCurKeys holds the current state of the buttons, 0 for pressed, 1 for unpressed
-    and a, PADF_LEFT ; Mask out all but the left button
-    jp z, .check_right ; If left button is not pressed (-> 1) and operation results in zero, jump to check right button
-.left:
-    ; world_x -= PLAYER_SPEED
-    ld a,[wPlayerX]
+    ; This function updates the 16-bit WORLD coordinates based on input
+
+; --- LEFT ---
+    ld a, [wCurKeys]
+    and PADF_LEFT
+    jr z, .check_right
+
+    .left:
+    ld hl, wPlayerX
+    ld a, [hl]          ; Load Low Byte
+    sub PLAYER_SPEED    ; Subtract speed
+    ld [hl], a          ; Save Low Byte
+    
+    inc hl              ; Move to High Byte
+    ld a, [hl]
+    sbc 0               ; Subtract 0 + Carry (Borrow) from High Byte
+    ld [hl], a          ; Save High Byte
+    
+    jr .check_up
+
+
+; --- RIGHT ---
+    .check_right:
+    ld a, [wCurKeys]
+    and PADF_RIGHT
+    jr z, .check_up
+
+    .right:
+    ld hl, wPlayerX
+    ld a, [hl]          ; Load Low Byte
+    add PLAYER_SPEED    ; Add speed
+    ld [hl], a          ; Save Low Byte
+    
+    inc hl              ; Move to High Byte
+    ld a, [hl]
+    adc 0               ; Add 0 + Carry to High Byte
+    ld [hl], a          ; Save High Byte
+
+
+; --- UP ---
+    .check_up:
+    ld a, [wCurKeys]
+    and PADF_UP
+    jr z, .check_down
+
+    .up:
+    ld hl, wPlayerY
+    ld a, [hl]
     sub PLAYER_SPEED
-    ld [wPlayerX],a
-    jp .after_move
-.check_right:
+    ld [hl], a
+    
+    inc hl              ; High Byte adjustment
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    
+    jr .end_move
+
+
+; --- DOWN ---
+    .check_down:
     ld a, [wCurKeys]
-    and a, PADF_RIGHT
-    jp z, .check_up
-.right:
-    ; world_x += PLAYER_SPEED
-    ld a,[wPlayerX]
+    and PADF_DOWN
+    jr z, .end_move
+
+    .down:
+    ld hl, wPlayerY
+    ld a, [hl]
     add PLAYER_SPEED
-    ld [wPlayerX],a
-.check_up:
-    ld a, [wCurKeys]
-    and a, PADF_UP
-    jp z, .check_down
-.up:
-    ; world_y -= PLAYER_SPEED
-    ld a,[wPlayerY]
-    sub PLAYER_SPEED
-    ld [wPlayerY],a
-    jp .after_move
-.check_down:
-    ld a, [wCurKeys]
-    and a, PADF_DOWN
-    jp z, .after_move
-.down:
-    ; world_y += PLAYER_SPEED
-    ld a,[wPlayerY]
-    add PLAYER_SPEED
-    ld [wPlayerY],a     
-.after_move:
+    ld [hl], a
+    
+    inc hl              ; High Byte adjustment
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+
+    .end_move:
+
     ret
 
 
 draw_player:
-    ; Draw player sprite in middle of the screen
-    ld a, PLAYER_SCREEN_Y           ; Y position
-    ld [hl], a                      ; write Y position
-    inc hl
-    ld a, PLAYER_SCREEN_X           ; X position
-    ld [hl], a                      ; write X position
+    ; The player is always in the center of the screen.
+    ; We just write the fixed constants to OAM.
+    ; The illusion of movement comes from moving the Camera (Background)
 
+    ; Update only Y/X (first 2 Bytes from sprite #0)
+    ; Tile/Attr-Bytes (3. und 4.) stay untouched
+    ; Use PUSH/POP, to not increment HL
+    
+    ld a, PLAYER_SCREEN_Y           ; Fixed Y position (e.g. 72 + 16)
+    ld [hl], a                      ; Write Y
+    
+    inc hl                          ; HL points now to Byte 1 (X)
+    
+    ld a, PLAYER_SCREEN_X           ; Fixed X position (e.g. 80 + 8)
+    ld [hl], a                      ; Write X
+    
+    dec hl                          ; Return HL to start of sprite struct
+    
     ret
