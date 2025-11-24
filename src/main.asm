@@ -22,6 +22,11 @@ entry_point:
     ; $E000 is the top of WRAM (Working RAM)
     ld sp, $E000
 
+    
+; --- Wait for user input to generate random seed ---
+    ; We use this randomness to seed our RNG
+    call wait_for_start
+
 
 ; --- Wait until current frame ends ---
     ; We don't know where the drawing beam (LY) is when the Game Boy turns on
@@ -45,11 +50,6 @@ entry_point:
     ; The CPU can only read from HRAM (High RAM) during DMA
     ; **Look up Wiki for more Info**
     call InitDMA
-
-
-; --- Wait for user input to generate random seed ---
-    ; We use this randomness to seed our RNG
-    call wait_for_start
 
 
 ; --- Copy Tiles (Indices 0 to 5) ---
