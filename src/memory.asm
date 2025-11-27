@@ -38,8 +38,9 @@ EnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
 DEF PLAYER_BASE EQU ENEMY_BASE + (ENEMY_COUNT * ENEMY_STRUCT_SIZE)
 
 SECTION "Player", WRAM0[PLAYER_BASE]
-wPlayerY: ds 2  ; 16-bit world position Y (Low Byte, High Byte)
-wPlayerX: ds 2  ; 16-bit world position X
+wPlayerY: ds 2      ; 16-bit world position Y (Low Byte, High Byte)
+wPlayerX: ds 2      ; 16-bit world position X
+wPlayerDir: db      ; 0=Right, 1=RightUp, 2=Up, 3=LeftUp, 4=Left, 5=LeftDown, 6=Down, 7=RightDown
 
 
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
@@ -50,3 +51,10 @@ SECTION "Animation", WRAM0  ; Assembler places this automatically after Camera
 wPlayerAnimTimer: db        ; countdown to next frame
 wPlayerAnimFrame: db        ; 0=Frame 1,  1=Frame 2
 wPlayerFacing: db           ; Saves 0 (right) or $20 (left/X-Flip)    
+
+
+SECTION "Weapon", WRAM0
+wWeaponCooldown:    db  ; Timer until next attack possible
+wWeaponActive:      db  ; 0 = Idle, 1 = Attacking
+wWeaponFrame:       db  ; Current frame of the swing animation
+wWeaponRange:       db  ; Reach of sword in 2 pixel steps 
