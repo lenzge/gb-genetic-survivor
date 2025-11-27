@@ -5,6 +5,7 @@ INCLUDE "utils.asm"
 INCLUDE "enemies.asm"
 INCLUDE "player.asm"
 INCLUDE "camera.asm"
+INCLUDE "weapon.asm"
 
 SECTION "Header", ROM0[$0100]
 
@@ -60,16 +61,10 @@ entry_point:
     ld bc, enemy_tile_end - enemy_tile
     call memcopy
 
-    ; 1: Player Frame 1
-    ld de, player_mage_frame1
+    ; 1, 0: Player tiles
+    ld de, player_tile_start
     ld hl, $8010
-    ld bc, player_mage_frame1_end - player_mage_frame1
-    call memcopy
-
-    ; 2: Player Frame 2 (Wobble)
-    ld de, player_mage_frame2
-    ld hl, $8020    
-    ld bc, player_mage_frame2_end - player_mage_frame2
+    ld bc, player_tile_end - player_tile_start
     call memcopy
 
     ; 3: Grass Small
@@ -96,6 +91,12 @@ entry_point:
     ld bc, tile_empty_end - tile_empty
     call memcopy
 
+    ; 7, 8, 9: Weapon Tiles (H, V, D)
+    ld de, weapon_tiles_start       ; Changed label name
+    ld hl, $8070                    ; Start at Tile 7
+    ld bc, weapon_tiles_end - weapon_tiles_start
+    call memcopy
+
     ; --- Copy Background Map ---
     ld de, BackgroundMap
     ld hl, $9800
@@ -103,9 +104,20 @@ entry_point:
     call memcopy
 
 
+; --- Initialize player position ---
+    ; Must be set before init_enemies so they spawn relative to player
+    ld a, 128               ; Start at reasonable world position
+    ld [wPlayerX], a
+    ld [wPlayerY], a
+    xor a
+    ld [wPlayerX+1], a      ; High byte = 0
+    ld [wPlayerY+1], a
+
+
 ; --- Initialize enemies ---
     ; Sets random positions in the 16-bit world
     call init_enemies
+    call init_weapon
     
 
 ; --- Clear OAM RAM ---
@@ -144,11 +156,9 @@ entry_point:
     xor a                    ; Quick way to set A = 0
     ld [wCurKeys], a
     ld [wNewKeys], a
-    ld [wPlayerX], a
-    ld [wPlayerY], a
-    ld [wPlayerAnimFrame], a ; Startat Frame 0
+    ld [wPlayerAnimFrame], a ; Start at Frame 0
 
-    ld a, PLAYER_ANIM_SPEED  ; Animation speed (higher = slower)
+    ld a, PLAYER_MOVE_ANIM_SPEED  ; Animation speed (higher = slower)
     ld [wPlayerAnimTimer], a
 
 
@@ -167,7 +177,7 @@ main_loop:
 ; Update game logic (doesn't touch LCD registers)
     call update_keys
     call update_player
-
+    call update_weapon
 
 ; --- Enemy Logic ---
     call update_enemies   
@@ -183,8 +193,12 @@ main_loop:
     ld hl, _OAMRAM
     call draw_player
     
-    ld hl, _OAMRAM + 4          ; Offset +4 to skip player sprite
+            
+    ; ld hl, _OAMRAM + 4        ; Offset +4 to skip player sprite
+    ld hl, _OAMRAM + (39 * 4)   ; Use the last possible sprite slot
+
     call draw_enemies
+    call draw_weapon
 
 
 
@@ -303,42 +317,6 @@ update_keys:
     .knownret
     ret
 
-
-
-; === Object Tiles ===
-
-enemy_tile:
-    dw `00033000
-    dw `00322300
-    dw `03222230
-    dw `03222230
-    dw `00322300
-    dw `00033000
-    dw `00000000
-    dw `00000000
-    enemy_tile_end:
-
-player_mage_frame1:
-    dw `00033000 
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03222230 
-    dw `03300330 
-player_mage_frame1_end:
-    
-player_mage_frame2:
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03211230 
-    dw `03322330 
-    dw `00333300 
-player_mage_frame2_end:    
 
 
 ; === Background Tiles ===
