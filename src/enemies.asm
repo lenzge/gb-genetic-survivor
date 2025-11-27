@@ -4,7 +4,6 @@ SECTION "EnemyCode", ROM0
 
 init_enemies:
 ; Init enemies randomly in around the player
-
     ld de, EnemyData    ; Pointer to start of enemy memory    
     ld b, ENEMY_COUNT   ; Loop counter       
 
@@ -12,42 +11,77 @@ init_enemies:
     push bc             ; Save loop counter                 
 
 ; --- Y-Position ---
-    ; We calculate: PlayerY - 128 + Random(0-255)
-    ; This spawns enemies within a 256px range centered on the player.
-    ld a, [wPlayerY]        
-    sub 128
-    ld l, a             ; L = (PlayerY - 128) Low 
-    ld a, [wPlayerY+1]      
-    sbc 0               ; Subtract carry from High Byte       
-    ld h, a             ; H = (PlayerY - 128) High       
-
-    call Random8            
-    add l                   
-    ld [de], a          ; Store Result Low Byte
-    inc de
-    ld a, h                 
-    adc 0               ; Add carry to High Byte       
-    ld [de], a          ; Store Result High Byte
-    inc de 
-
-
-; --- X-Position ---
-    ld a, [wPlayerX]        
-    sub 128
+    ; Spawn inside visible screen vertically:
+    ; spawnY = (PlayerWorldY - PLAYER_SCREEN_Y) + Random(0..143)
+    ; This equals CameraY + Random, but camera isn't initialized yet
+    ld hl, wPlayerY
+    ld a, [hl+]             ; Player Y low
+    ld h, [hl]              ; Player Y high
+    ld l, a                 ; HL = PlayerY (16-bit)
+    
+    ; Subtract PLAYER_SCREEN_Y (72) from HL
+    ld a, l
+    sub PLAYER_SCREEN_Y
     ld l, a
-    ld a, [wPlayerX+1]      
+    ld a, h
     sbc 0
-    ld h, a 
+    ld h, a
 
     call Random8
-    add l
-    ld [de], a          ; X Low
+    and $8F                 ; limit to 0..143 (acceptable quick bound)
+    ld c, a                 ; c = random
+
+    ld a, l
+    add c                   ; add random to low
+    ld l, a
+    ld a, h
+    adc 0                   ; add carry to high
+    ld h, a
+
+    ld a, l
+    ld [de], a              ; Store Y Low
     inc de
-    ld a, h                 
-    adc 0                   
-    ld [de], a          ; X High
+    ld a, h
+    ld [de], a              ; Store Y High
     inc de
 
+; --- X-Position ---
+    ; spawnX = (PlayerWorldX - PLAYER_SCREEN_X) + Random(0..159)
+    ; This equals CameraX + Random, but camera isn't initialized yet
+    ld hl, wPlayerX
+    ld a, [hl+]             ; Player X low
+    ld h, [hl]              ; Player X high
+    ld l, a                 ; HL = PlayerX (16-bit)
+    
+    ; Subtract PLAYER_SCREEN_X (80) from HL
+    ld a, l
+    sub PLAYER_SCREEN_X
+    ld l, a
+    ld a, h
+    sbc 0
+    ld h, a
+
+    call Random8
+    and $9F                 ; limit to 0..159
+    ld c, a
+
+    ld a, l
+    add c
+    ld l, a
+    ld a, h
+    adc 0
+    ld h, a
+
+    ld a, l
+    ld [de], a              ; Store X Low
+    inc de
+    ld a, h
+    ld [de], a              ; Store X High
+    inc de
+
+    xor a
+    ld [de], a              ; Init Error Accumulator
+    inc de
 
 ; --- Parameter ---
     ; Initialize random AI parameters
@@ -60,7 +94,7 @@ init_enemies:
     jr nz, .param_loop
     
     xor a                   
-    ld [de], a          ; Status = 0 (Alive/Active)
+    ld [de], a              ; Status = 0 (Alive/Active)
     inc de
 
     pop bc              ; Restore loop counter           
@@ -69,130 +103,270 @@ init_enemies:
     ret
 
 
-
 update_enemies:
-; [Logic temporarily disabled]
-    ; This section normally handles moving the enemy within the 16-bit world.
-    ; It would use 16-bit math (ADD/ADC, SUB/SBC) on the World Coordinates.
+    ; Update all enemies' positions to move straight towards player using Bresenham's line algorithm
+    ld hl, EnemyData
+    ld b, ENEMY_COUNT
 
-    ;ld de, EnemyData
-    ;ld c, ENEMY_COUNT
+.loop:
+    push bc ; Loop counter
+    push hl ; Enemy Pointer
 
-    ;.loop:
-    ;push bc             ; Save counter
-
-
-    ; --- Y axis ---
+    ; HL points to Y Low
     
-    ;; 1. Compare High-Bytes
-    ;inc de              ; Point on Y High
-    ;ld a, [de]          ; Load Y High
-    ;dec de              ; Back to Y Low
-    ;
-    ;ld b, a             ; Enemy Y High in B
-    ;ld a, [wPlayerY+1]  ; Player Y High
-    ;cp b
-    ;jr c, .move_up      
-    ;jr nz, .move_down   
-    ;
-    ;; 2. Compare Low-Bytes
-    ;ld a, [de]          ; Enemy Y Low
-    ;ld b, a
-    ;ld a, [wPlayerY]    ; Player Y Low
-    ;cp b
-    ;jr c, .move_up
-    ;jr z, .check_x      
+    ; Calc dy
+    ld a, [hl+] ; Y Low
+    ld e, a
+    ld a, [hl+] ; Y High
+    ld d, a
+    ; DE = Enemy Y
+    
+    ld a, [wPlayerY] ; Y Low
+    sub e           ; subtract low from low
+    ld l, a
+    ld a, [wPlayerY+1]
+    sbc d           ; subtract high from high with carry from low byte
+    ld h, a
+    ; HL = signed dy
+    
+    ; Save signed dy on stack
+    push hl
+    
+    ; Calculate abs(dy) -> BC
+    bit 7, h ; Check if dy is negative
+    jr z, .dy_pos ; if negative, make two's complement
+    ld a, l
+    cpl ; turn bits
+    inc a
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a ; hl is positive now
+.dy_pos:
+    ld b, h
+    ld c, l
+    ; BC = abs(dy)
+    
+    ; Get Enemy Pointer again
+    ld hl, sp+2 ; Skip [Signed dy] -> [Enemy Pointer]
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    ; HL = Enemy Pointer
+    inc hl
+    inc hl ; Point to X
+    
+    ; Calc dx
+    ld a, [hl+] ; X Low
+    ld e, a
+    ld a, [hl+] ; X High
+    ld d, a
+    ; DE = Enemy X
+    
+    ld a, [wPlayerX]
+    sub e
+    ld l, a
+    ld a, [wPlayerX+1]
+    sbc d
+    ld h, a
+    ; HL = signed dx
+    
+    ; Save signed dx on stack
+    push hl
+    
+    ; Calc abs(dx) -> DE
+    bit 7, h
+    jr z, .dx_pos
+    ld a, l
+    cpl
+    inc a
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+.dx_pos:
+    ld d, h
+    ld e, l
+    ; DE = abs(dx)
+    
+    ; Stack: [Signed dx], [Signed dy], [Enemy Pointer], [Counter]
+    ; BC = abs(dy)
+    ; DE = abs(dx)
+    
+    ; Compare abs(dx) vs abs(dy)
+    ; DE vs BC
+    ld a, d
+    cp b
+    jr c, .dy_dominant
+    jr nz, .dx_dominant
+    ld a, e
+    cp c
+    jr c, .dy_dominant
+    
+.dx_dominant:
+    ; Move X
+    call apply_move_x
+    
+    ; Error += abs(dy) (low byte C)
+    ; Get Error Ptr
+    ld hl, sp+4 ; [Signed dx, Signed dy, Enemy Ptr]
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    ld a, 4
+    add l
+    ld l, a
+    ld a, 0
+    adc h
+    ld h, a
+    ; HL = Error Ptr
+    
+    ld a, [hl]
+    add c
+    ld [hl], a
+    
+    ; if error >= abs(dx) (low byte E)
+    cp e
+    jr c, .done_enemy
+    
+    ; error -= abs(dx)
+    sub e
+    ld [hl], a
+    
+    ; Move Y
+    call apply_move_y
+    jr .done_enemy
 
-    ;.move_down:
-    ;ld a, [de]          ; Load Y Low
-    ;add 1               
-    ;ld [de], a
-    ;inc de
-    ;ld a, [de]          ; Load Y High
-    ;adc 0               
-    ;ld [de], a
-    ;dec de              
-    ;jr .check_x
+.dy_dominant:
+    ; Move Y
+    call apply_move_y
+    
+    ; Error += abs(dx) (low byte E)
+    ; Get Error Ptr
+    ld hl, sp+4
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    ld a, 4
+    add l
+    ld l, a
+    ld a, 0
+    adc h
+    ld h, a
+    
+    ld a, [hl]
+    add e
+    ld [hl], a
+    
+    ; if error >= abs(dy) (low byte C)
+    cp c
+    jr c, .done_enemy
+    
+    ; error -= abs(dy)
+    sub c
+    ld [hl], a
+    
+    ; Move X
+    call apply_move_x
 
-    ;.move_up:
-    ;ld a, [de]
-    ;sub 1
-    ;ld [de], a
-    ;inc de
-    ;ld a, [de]
-    ;sbc 0
-    ;ld [de], a
-    ;dec de
-    ;jr .check_x
-
-    ;.check_x:
-    ;; Move pointer to X Low (byte 2)
-    ;inc de
-    ;inc de
-
-
-    ; --- X axis ---
-
-    ;; 1. Compare High-Bytes
-    ;inc de              
-    ;ld a, [de]          
-    ;dec de              
-
-    ;ld b, a             
-    ;ld a, [wPlayerX+1]  
-    ;cp b
-    ;jr c, .move_left
-    ;jr nz, .move_right
-    ;
-    ;; 2. Compare Low-Bytes
-    ;ld a, [de]          
-    ;ld b, a
-    ;ld a, [wPlayerX]
-    ;cp b
-    ;jr c, .move_left
-    ;jr z, .next_enemy
-
-    ;.move_right:
-    ;ld a, [de]
-    ;add 1
-    ;ld [de], a
-    ;inc de
-    ;ld a, [de]
-    ;adc 0
-    ;ld [de], a
-    ;dec de
-    ;jr .next_enemy
-
-    ;.move_left:
-    ;ld a, [de]
-    ;sub 1
-    ;ld [de], a
-    ;inc de
-    ;ld a, [de]
-    ;sbc 0
-    ;ld [de], a
-    ;dec de
-    ;jr .next_enemy
-
-    ;.next_enemy:
-    ;; DE points to X Low jump the rest
-    ;inc de              ; X High
-    ;inc de              ; Start Params
-    ;
-    ;push hl
-    ;ld h, d
-    ;ld l, e
-    ;ld bc, ENEMY_PARAM_COUNT + 1
-    ;add hl, bc
-    ;ld d, h
-    ;ld e, l
-    ;pop hl
-    ;
-    ;pop bc
-    ;dec c
-    ;jp nz, .loop
-
+.done_enemy:
+    pop hl ; Signed dx
+    pop hl ; Signed dy
+    pop hl ; Enemy Pointer
+    
+    ; Advance to next enemy
+    ld de, ENEMY_STRUCT_SIZE
+    add hl, de
+    
+    pop bc ; Counter
+    dec b
+    jp nz, .loop
     ret
+
+apply_move_x:
+    ; Check signed dx (at SP+2)
+    ; Stack: [Ret], [Signed dx], [Signed dy], [Enemy Ptr]
+    ld hl, sp+2
+    ld a, [hl+] ; Low
+    ld h, [hl]  ; High
+    bit 7, h
+    jr nz, .move_left
+    
+    ; Move Right
+    ; Get Enemy Ptr from stack (SP+6)
+    ld hl, sp+6
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    inc hl
+    inc hl ; Point to X
+    
+    ld a, [hl]
+    add 1
+    ld [hl+], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+.move_left:
+    ; Move Left
+    ld hl, sp+6
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    inc hl
+    inc hl ; Point to X
+    
+    ld a, [hl]
+    sub 1
+    ld [hl+], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    ret
+
+apply_move_y:
+    ; Check signed dy (at SP+4)
+    ; Stack: [Ret], [Signed dx], [Signed dy], [Enemy Ptr]
+    ld hl, sp+4
+    ld a, [hl+]
+    ld h, [hl]
+    bit 7, h
+    jr nz, .move_up
+    
+    ; Move Down
+    ld hl, sp+6 ; Enemy Ptr
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    ; Point to Y (offset 0)
+    
+    ld a, [hl]
+    add 1
+    ld [hl+], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+.move_up:
+    ; Move Up
+    ld hl, sp+6
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
+    
+    ld a, [hl]
+    sub 1
+    ld [hl+], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    ret
+
 
 
 init_enemy_sprites:
@@ -366,7 +540,8 @@ draw_enemies:
 ; Prepare DE for next enemy
     ; DE currently points to X High (Byte 3)
     .advance_ptr:
-    inc de              ; points to Start Params (Byte 4)
+    inc de              ; points to Error Byte (Byte 4)
+    inc de              ; points to Start Params (Byte 5)
 
 
 ; Skip Parameters and Status    

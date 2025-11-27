@@ -104,6 +104,16 @@ entry_point:
     call memcopy
 
 
+; --- Initialize player position ---
+    ; Must be set before init_enemies so they spawn relative to player
+    ld a, 128               ; Start at reasonable world position
+    ld [wPlayerX], a
+    ld [wPlayerY], a
+    xor a
+    ld [wPlayerX+1], a      ; High byte = 0
+    ld [wPlayerY+1], a
+
+
 ; --- Initialize enemies ---
     ; Sets random positions in the 16-bit world
     call init_enemies
@@ -146,9 +156,7 @@ entry_point:
     xor a                    ; Quick way to set A = 0
     ld [wCurKeys], a
     ld [wNewKeys], a
-    ld [wPlayerX], a
-    ld [wPlayerY], a
-    ld [wPlayerAnimFrame], a ; Startat Frame 0
+    ld [wPlayerAnimFrame], a ; Start at Frame 0
 
     ld a, PLAYER_MOVE_ANIM_SPEED  ; Animation speed (higher = slower)
     ld [wPlayerAnimTimer], a
