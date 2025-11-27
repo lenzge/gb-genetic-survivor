@@ -147,10 +147,10 @@ draw_player:
     ld hl, _OAMRAM                  ; Start OAM
 
     ; Update only Y/X (first 2 Bytes from sprite #0)
-    ld a, PLAYER_SCREEN_Y           ; Fixed Y position (e.g. 72 + 16)
+    ld a, PLAYER_SCREEN_Y + 16      ; Fixed Y position (72 + 16 hardware offset)
     ld [hli], a                     ; Write Y + Auto-inc HL
     
-    ld a, PLAYER_SCREEN_X           ; Fixed X position (e.g. 80 + 8)
+    ld a, PLAYER_SCREEN_X + 8       ; Fixed X position (80 + 8 hardware offset)
     ld [hli], a                     ; Write X + Auto-inc HL
     
 
