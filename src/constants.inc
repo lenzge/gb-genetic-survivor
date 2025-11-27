@@ -10,11 +10,12 @@ DEF ENEMY_STRUCT_SIZE  EQU (2+2+1+ENEMY_PARAM_COUNT+1) ; Total bytes per enemy i
 ; === Player data constants ===
 
 DEF PLAYER_STRUCT_SIZE EQU 3    ; Structure: Y, X, Status (can be expanded later)
-DEF PLAYER_SCREEN_X    EQU 80   ; Center of screen X (160 / 2)
-DEF PLAYER_SCREEN_Y    EQU 72   ; Center of screen Y (144 / 2)
 
-DEF PLAYER_OAM_X       EQU 84   ; 80 - 4 (Center) + 8 (Hardware Offset)
-DEF PLAYER_OAM_Y       EQU 84   ; 72 - 4 (Center) + 16 (Hardware Offset)
+DEF VISUAL_CENTER_X    EQU 80   ; Logical Center of screen X (160 / 2)
+DEF VISUAL_CENTER_Y    EQU 72   ; Logical Center of screen Y (144 / 2)
+
+DEF PLAYER_RENDER_X       EQU 84   ; Hardware Center of screen X --> 80 - 4(Center) + 8 (Hardware Offset)
+DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Center) + 16 (Hardware Offset)
 
 DEF PLAYER_MOVE_SPEED       EQU 2    ; Pixels per frame movement speed
 DEF PLAYER_MOVE_ANIM_SPEED  EQU 10   ; Animation speed (higher = slower)

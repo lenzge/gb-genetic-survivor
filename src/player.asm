@@ -213,10 +213,10 @@ draw_player:
 
     ; Update only Y/X (first 2 Bytes from sprite #0)
     ; with CORRECTED OAM Coordinates
-    ld a, PLAYER_OAM_Y              ; Use the calculated OAM Y (84)
+    ld a, PLAYER_RENDER_Y           ; Use the calculated OAM Y (84)
     ld [hli], a                     ; Write Y
     
-    ld a, PLAYER_OAM_X              ; Use the calculated OAM X (84)
+    ld a, PLAYER_RENDER_X           ; Use the calculated OAM X (84)
     ld [hli], a                     ; Write X
     
 

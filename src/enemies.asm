@@ -12,16 +12,16 @@ init_enemies:
 
 ; --- Y-Position ---
     ; Spawn inside visible screen vertically:
-    ; spawnY = (PlayerWorldY - PLAYER_SCREEN_Y) + Random(0..143)
+    ; spawnY = (PlayerWorldY - VISUAL_CENTER_Y) + Random(0..143)
     ; This equals CameraY + Random, but camera isn't initialized yet
     ld hl, wPlayerY
     ld a, [hl+]             ; Player Y low
     ld h, [hl]              ; Player Y high
     ld l, a                 ; HL = PlayerY (16-bit)
     
-    ; Subtract PLAYER_SCREEN_Y (72) from HL
+    ; Subtract VISUAL_CENTER_Y (72) from HL
     ld a, l
-    sub PLAYER_SCREEN_Y
+    sub VISUAL_CENTER_Y
     ld l, a
     ld a, h
     sbc 0
@@ -46,16 +46,16 @@ init_enemies:
     inc de
 
 ; --- X-Position ---
-    ; spawnX = (PlayerWorldX - PLAYER_SCREEN_X) + Random(0..159)
+    ; spawnX = (PlayerWorldX - VISUAL_CENTER_X) + Random(0..159)
     ; This equals CameraX + Random, but camera isn't initialized yet
     ld hl, wPlayerX
     ld a, [hl+]             ; Player X low
     ld h, [hl]              ; Player X high
     ld l, a                 ; HL = PlayerX (16-bit)
     
-    ; Subtract PLAYER_SCREEN_X (80) from HL
+    ; Subtract VISUAL_CENTER_X (80) from HL
     ld a, l
-    sub PLAYER_SCREEN_X
+    sub VISUAL_CENTER_X
     ld l, a
     ld a, h
     sbc 0

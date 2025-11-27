@@ -13,7 +13,7 @@ init_weapon:
     
     ; Start range of weapon (0 - 20)
     ld a, 0                 
-    ld [wWeaponRange], a    ; Change this variable via player reach param
+    ld [wWeaponRange], a    ; Change this variable via player reach_param
     ret
 
 ; ----------------------------------------------------------------
@@ -95,7 +95,7 @@ draw_weapon:
     ld a, [de]
     inc de
     ld b, a             ; B = Current Y Offset
-    ld a, PLAYER_OAM_Y
+    ld a, PLAYER_RENDER_Y
     add b
     ld [hli], a
     
@@ -103,7 +103,7 @@ draw_weapon:
     ld a, [de]
     inc de
     ld c, a             ; C = Current X Offset
-    ld a, PLAYER_OAM_X
+    ld a, PLAYER_RENDER_X
     add c
     ld [hli], a
     
@@ -193,11 +193,11 @@ draw_weapon:
     ld c, a
     
     ; 2. Write to OAM
-    ld a, PLAYER_OAM_Y
+    ld a, PLAYER_RENDER_Y
     add b
     ld [hli], a         ; Write Y
     
-    ld a, PLAYER_OAM_X
+    ld a, PLAYER_RENDER_X
     add c
     ld [hli], a         ; Write X
     
@@ -263,12 +263,12 @@ draw_weapon:
     ; --- Draw Tip Sprite ---
     
     ; Write Y
-    ld a, PLAYER_OAM_Y
+    ld a, PLAYER_RENDER_Y
     add b
     ld [hli], a
     
     ; Write X
-    ld a, PLAYER_OAM_X
+    ld a, PLAYER_RENDER_X
     add c
     ld [hli], a
     
@@ -455,5 +455,5 @@ weapon_tiles_start:
     dw `00100000
     dw `01000000
     dw `10000000
-    
+
 weapon_tiles_end:

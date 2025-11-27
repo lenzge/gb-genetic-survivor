@@ -11,19 +11,19 @@ update_camera_variables:
 
 ; --- X ---
     ld hl, wPlayerX
-    ld a, [hl]              ; Low byte of Player World X
-    sub PLAYER_SCREEN_X
+    ld a, [hl]                  ; Low byte of Player World X
+    sub (VISUAL_CENTER_X - 4)   ; Sub 4 to sync logical screen-center to hardware screen-center
     ld [wCameraX], a
     
     inc hl
-    ld a, [hl]              ; High byte of Player World X
-    sbc 0                   ; Subtract borrow
+    ld a, [hl]                  ; High byte of Player World X
+    sbc 0                       ; Subtract borrow
     ld [wCameraX+1], a
 
 ; --- Y ---
     ld hl, wPlayerY
     ld a, [hl]
-    sub PLAYER_SCREEN_Y
+    sub (VISUAL_CENTER_Y - 4)   ; Sub 4 to sync logical screen center to hardware screen-center
     ld [wCameraY], a
     inc hl
     ld a, [hl]
