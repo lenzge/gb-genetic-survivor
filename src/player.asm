@@ -13,8 +13,9 @@ init_player_sprite:
 ; --- Initialize variables ---
     xor a
     ld [wPlayerFacing], a       ; Start facing Right (0)
+    ld [wPlayerDir], a
     ld [wPlayerAnimFrame], a    ; Start at Frame 0
-    ld a, PLAYER_ANIM_SPEED
+    ld a, PLAYER_MOVE_ANIM_SPEED
     ld [wPlayerAnimTimer], a    ; Init Timer
     ret
 
@@ -22,92 +23,155 @@ init_player_sprite:
 update_player:
     ; This function updates the 16-bit WORLD coordinates based on input
 
-; --- LEFT ---
+    ; ==============================================================================
+    ; 1. DIRECTION CALCULATION (Visuals)
+    ; Determines wPlayerDir (0-7) and wPlayerFacing (Flip) for sprites
+    ; ==============================================================================
+    
     ld a, [wCurKeys]
-    and PADF_LEFT
-    jr z, .check_right
+    and PADF_LEFT | PADF_RIGHT | PADF_UP | PADF_DOWN
+    jp z, .anim_logic   ; If no movement keys, skip direction update (keep looking at last dir)
 
-    .left:
-    ld hl, wPlayerX
-    ld a, [hl]          ; Load Low Byte
-    sub PLAYER_SPEED    ; Subtract speed
-    ld [hl], a          ; Save Low Byte
-    
-    inc hl              ; Move to High Byte
-    ld a, [hl]
-    sbc 0               ; Subtract 0 + Carry (Borrow) from High Byte
-    ld [hl], a          ; Save High Byte
-    
+    ld a, [wCurKeys]
+    ld b, a             ; Store keys in B
 
-    ; --- Save facing direction (Flip on) ---
-    ld a, OAMF_XFLIP    ; Set Bit 5 ($20)
+    ; --- UP Check ---
+    bit PADB_UP, b
+    jr z, .check_down_dir
+    
+    bit PADB_RIGHT, b
+    jr nz, .dir_up_right
+    bit PADB_LEFT, b
+    jr nz, .dir_up_left
+    ld a, DIR_UP
+    jr .save_dir
+
+    .dir_up_right:
+    ld a, DIR_RIGHT_UP
+    jr .save_dir
+    .dir_up_left:
+    ld a, DIR_LEFT_UP
+    jr .save_dir
+
+    ; --- DOWN Check ---
+    .check_down_dir:
+    bit PADB_DOWN, b
+    jr z, .check_horizontal_dir
+    
+    bit PADB_RIGHT, b
+    jr nz, .dir_down_right
+    bit PADB_LEFT, b
+    jr nz, .dir_down_left
+    ld a, DIR_DOWN
+    jr .save_dir
+
+    .dir_down_right:
+    ld a, DIR_RIGHT_DOWN
+    jr .save_dir
+    .dir_down_left:
+    ld a, DIR_LEFT_DOWN
+    jr .save_dir
+
+    ; --- HORIZONTAL Check ---
+    .check_horizontal_dir:
+    bit PADB_LEFT, b
+    jr nz, .dir_left
+    ; Must be Right
+    ld a, DIR_RIGHT
+    jr .save_dir
+
+    .dir_left:
+    ld a, DIR_LEFT
+    
+    .save_dir:
+    ld [wPlayerDir], a
+    
+    ; Update wPlayerFacing (Standard Flip)
+    ; If Direction is Left, LeftUp, or LeftDown -> Set Flip
+    cp DIR_LEFT
+    jr z, .set_flip
+    cp DIR_LEFT_UP
+    jr z, .set_flip
+    cp DIR_LEFT_DOWN
+    jr z, .set_flip
+    
+    xor a
     ld [wPlayerFacing], a
-    
-    jr .check_up
+    jr .movement_logic          ; Continue to ACTUAL MOVEMENT
 
-
-; --- RIGHT ---
-    .check_right:
-    ld a, [wCurKeys]
-    and PADF_RIGHT
-    jr z, .check_up
-
-    .right:
-    ld hl, wPlayerX
-    ld a, [hl]          ; Load Low Byte
-    add PLAYER_SPEED    ; Add speed
-    ld [hl], a          ; Save Low Byte
-    
-    inc hl              ; Move to High Byte
-    ld a, [hl]
-    adc 0               ; Add 0 + Carry to High Byte
-    ld [hl], a
-
-
-    ; --- Save facing direction (Flip off) ---
-    xor a               ; Set to 0
+    .set_flip:
+    ld a, OAMF_XFLIP
     ld [wPlayerFacing], a
 
 
-; --- UP ---
-    .check_up:
+    ; ==============================================================================
+    ; 2. MOVEMENT LOGIC (Coordinates)
+    ; Updates wPlayerY and wPlayerX based on keys
+    ; ==============================================================================
+    .movement_logic:
     ld a, [wCurKeys]
-    and PADF_UP
-    jr z, .check_down
+    ld b, a
 
-    .up:
+    ; --- UP ---
+    bit PADB_UP, b
+    jr z, .move_down
+    
+    ; Subtraction (16-bit): PlayerY - Speed
     ld hl, wPlayerY
     ld a, [hl]
-    sub PLAYER_SPEED
-    ld [hl], a
-    
-    inc hl              ; High Byte adjustment
+    sub PLAYER_MOVE_SPEED
+    ld [hli], a
     ld a, [hl]
     sbc 0
     ld [hl], a
+
+    ; --- DOWN ---
+    .move_down:
+    bit PADB_DOWN, b
+    jr z, .move_left
     
-    jr .anim_logic      ; --- Jump to animation instead of .end_move
-
-
-; --- DOWN ---
-    .check_down:
-    ld a, [wCurKeys]
-    and PADF_DOWN
-    jr z, .anim_logic   ; --- Jump to animation instead of .end_move
-
-    .down:
+    ; Addition (16-bit): PlayerY + Speed
     ld hl, wPlayerY
     ld a, [hl]
-    add PLAYER_SPEED
+    add PLAYER_MOVE_SPEED
+    ld [hli], a
+    ld a, [hl]
+    adc 0
     ld [hl], a
-    
-    inc hl              ; High Byte adjustment
+
+    ; --- LEFT ---
+    .move_left:
+    bit PADB_LEFT, b
+    jr z, .move_right
+
+    ; Subtraction: PlayerX - Speed
+    ld hl, wPlayerX
+    ld a, [hl]
+    sub PLAYER_MOVE_SPEED
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+
+    ; --- RIGHT ---
+    .move_right:
+    bit PADB_RIGHT, b
+    jr z, .anim_logic
+
+    ; Addition: PlayerX + Speed
+    ld hl, wPlayerX
+    ld a, [hl]
+    add PLAYER_MOVE_SPEED
+    ld [hli], a
     ld a, [hl]
     adc 0
     ld [hl], a
 
 
-; --- ANIMATION LOGIC ---
+    ; ==============================================================================
+    ; 3. ANIMATION LOGIC
+    ; Toggles walking frames
+    ; ==============================================================================
     .anim_logic:
     ; Check if any movement key is pressed
     ld a, [wCurKeys]
@@ -121,7 +185,7 @@ update_player:
     jr nz, .end_update          ; If timer not 0, done
 
     ; Reset Timer & Frame Switch
-    ld a, PLAYER_ANIM_SPEED     ; Speed (Frames until switch)
+    ld a, PLAYER_MOVE_ANIM_SPEED     ; Speed (Frames until switch)
     ld [wPlayerAnimTimer], a
     
     ld a, [wPlayerAnimFrame]
@@ -136,6 +200,7 @@ update_player:
     ld [wPlayerAnimTimer], a    ; Set timer close to 0
 
     .end_update:
+
     ret
 
 
@@ -147,11 +212,12 @@ draw_player:
     ld hl, _OAMRAM                  ; Start OAM
 
     ; Update only Y/X (first 2 Bytes from sprite #0)
-    ld a, PLAYER_SCREEN_Y + 16      ; Fixed Y position (72 + 16 hardware offset)
-    ld [hli], a                     ; Write Y + Auto-inc HL
+    ; with CORRECTED OAM Coordinates
+    ld a, PLAYER_RENDER_Y           ; Use the calculated OAM Y (84)
+    ld [hli], a                     ; Write Y
     
-    ld a, PLAYER_SCREEN_X + 8       ; Fixed X position (80 + 8 hardware offset)
-    ld [hli], a                     ; Write X + Auto-inc HL
+    ld a, PLAYER_RENDER_X           ; Use the calculated OAM X (84)
+    ld [hli], a                     ; Write X
     
 
 ; --- Tile and Attributes must be updated now ---
@@ -168,3 +234,30 @@ draw_player:
     ld [hl], a                  ; Write Attributes
 
     ret
+
+
+
+player_tile_start:
+
+    player_mage_frame1:
+    dw `00033000 
+    dw `00333300 
+    dw `03333330 
+    dw `00311300 
+    dw `03111130 
+    dw `03222230 
+    dw `03222230 
+    dw `03300330 
+    
+    
+    player_mage_frame2:
+    dw `00333300 
+    dw `03333330 
+    dw `00311300 
+    dw `03111130 
+    dw `03222230 
+    dw `03211230 
+    dw `03322330 
+    dw `00333300 
+    
+player_tile_end:
