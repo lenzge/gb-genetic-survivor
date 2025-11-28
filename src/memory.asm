@@ -54,7 +54,12 @@ wPlayerFacing: db           ; Saves 0 (right) or $20 (left/X-Flip)
 
 
 SECTION "Weapon", WRAM0
-wWeaponCooldown:    db  ; Timer until next attack possible
-wWeaponActive:      db  ; 0 = Idle, 1 = Attacking
-wWeaponFrame:       db  ; Current frame of the swing animation
-wWeaponRange:       db  ; Reach of sword in 2 pixel steps 
+wWeaponCooldown:    db      ; Timer until next attack possible
+wWeaponActive:      db      ; 0 = Idle, 1 = Attacking
+wWeaponRange:       db      ; Reach of sword in 2 pixel steps (Existing variable)
+
+; Swing Logic
+wWeaponTimer:       db      ; Timer for the current animation step
+wWeaponStep:        db      ; Current step index in the arc (0 to WEAPON_ARC_STEPS)
+wWeaponBaseDir:     db      ; Snapshot: Which way was player facing when attack started?
+wWeaponRenderDir:   db      ; The CALCULATED direction (0-7) to draw the sword this frame

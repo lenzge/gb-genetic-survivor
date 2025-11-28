@@ -1,5 +1,3 @@
-
-
 SECTION "WeaponCode", ROM0
 
 ; ----------------------------------------------------------------
@@ -9,12 +7,14 @@ init_weapon:
     xor a
     ld [wWeaponCooldown], a
     ld [wWeaponActive], a
-    ld [wWeaponFrame], a
+    ld [wWeaponStep], a
+    ld [wWeaponTimer], a
     
-    ; Start range of weapon (0 - 20)
+    ; Start range of weapon (changeable via gameplay logic)
     ld a, 0                 
-    ld [wWeaponRange], a    ; Change this variable via player reach_param
+    ld [wWeaponRange], a    
     ret
+
 
 ; ----------------------------------------------------------------
 ; Update Weapon
@@ -22,7 +22,9 @@ init_weapon:
 update_weapon:
     ld a, [wWeaponActive]
     and a
-    jr nz, .handle_attack_anim
+    jr nz, .update_swing_logic
+
+    ; --- Cooldown Check ---
     ld a, [wWeaponCooldown]
     or a
     jr z, .start_attack
@@ -30,33 +32,80 @@ update_weapon:
     ld [wWeaponCooldown], a
     ret
 
-    .start_attack:
+.start_attack:
+    ; --- Init Attack ---
     ld a, 1
     ld [wWeaponActive], a
+    
+    ; Snapshot the player's current direction.
+    ; This ensures the swing is relative to where they looked when they started,
+    ; even if they turn around during the swing.
+    ld a, [wPlayerDir]
+    ld [wWeaponBaseDir], a
+    
     xor a
-    ld [wWeaponFrame], a
+    ld [wWeaponStep], a      ; Start at step 0 of the arc
     ld a, WEAPON_SWING_SPEED
-    ld [wWeaponCooldown], a 
+    ld [wWeaponTimer], a
+    
+    call calc_render_dir     ; Calculate initial visual direction immediately
     ret
 
-    .handle_attack_anim:
-    ld a, [wWeaponCooldown]
+
+.update_swing_logic:
+    ; --- Handle Timer ---
+    ld a, [wWeaponTimer]
     dec a
-    ld [wWeaponCooldown], a
-    jr nz, .done
+    ld [wWeaponTimer], a
+    jr nz, .done_update      ; If timer not done, keep drawing same direction
+
+    ; --- Next Step ---
     ld a, WEAPON_SWING_SPEED
-    ld [wWeaponCooldown], a
-    ld a, [wWeaponFrame]
+    ld [wWeaponTimer], a     ; Reset timer
+
+    ld a, [wWeaponStep]
     inc a
-    ld [wWeaponFrame], a
-    cp 3
-    jr nz, .done
+    ld [wWeaponStep], a
+    
+    ; Check if we finished the arc
+    cp WEAPON_ARC_STEPS
+    jr nc, .end_attack       ; If Step >= MaxSteps, stop
+
+    ; Calculate new direction for this step
+    call calc_render_dir
+    jr .done_update
+
+.end_attack:
     xor a
     ld [wWeaponActive], a
-    ld [wWeaponFrame], a
-    ld a, WEAPON_COOLDOWN
+    ld a, WEAPON_REPEAT_DELAY ; Delay before next auto-attack
     ld [wWeaponCooldown], a
-    .done:
+    ret
+
+.done_update:
+    ret
+
+
+; --- Helper to calculate current sword angle ---
+calc_render_dir:
+    ; Formula: RenderDir = (BaseDir + StartOffset + CurrentStep) & 7
+    
+    ld a, [wWeaponBaseDir]
+    ld b, a
+    
+    ; Add Offset (e.g. -2 to start 90 degrees CCW)
+    ld a, WEAPON_START_OFFSET
+    add b
+    ld b, a
+    
+    ; Add Current Step within the arc
+    ld a, [wWeaponStep]
+    add b
+    
+    ; Wrap around 0-7 (Bitmask for 8 directions)
+    and $07 
+    
+    ld [wWeaponRenderDir], a ; Store result for draw_weapon
     ret
 
 
@@ -64,8 +113,17 @@ update_weapon:
 ; Draw Weapon
 ; ----------------------------------------------------------------
 draw_weapon:
+    ld a, [wWeaponActive]
+    and a
+    ret z
+
+    ; ------------------------------------------------------------
+    ; MODULAR SWORD DRAWING (Preserved Logic)
+    ; ------------------------------------------------------------
+    
     ; 1. Calculate Read Address (Table lookup)
-    ld a, [wPlayerDir]
+    ; CHANGE: Use wWeaponRenderDir (Calculated Angle) instead of wPlayerDir (Input)
+    ld a, [wWeaponRenderDir] 
     ld c, a
     add a, a        ; x2
     add a, a        ; x4
@@ -287,7 +345,8 @@ draw_weapon:
 ; Helper & Table
 ; ----------------------------------------------------------------
 GetWeaponFlip:
-    ld a, [wPlayerDir]
+    ; CHANGE: Check wWeaponRenderDir instead of wPlayerDir
+    ld a, [wWeaponRenderDir]
     cp 3
     jr z, .flip_x
     cp 4
@@ -312,119 +371,64 @@ GetWeaponFlip:
 
 
 ; ================================================================
-; MODULAR WEAPON TABLE
+; MODULAR WEAPON TABLE (Unchanged)
 ; ================================================================
 WeaponModularTable:
     
     ; ------------------------------------------------------------------
     ; 0: RIGHT (Facing East)
     ; ------------------------------------------------------------------
-    ; Line 1: The First Piece (Root)
-    ;   1 (Y):  Offset Y. Positive means DOWN. Moves blade 1px lower than player center.
-    ;   8 (X):  Offset X. Positive means RIGHT. 8px puts it exactly at the right edge of player (4px center + 4px blade).
-    ;   ID:     Which tile to draw first.
     db 1, 8, WEAPON_TILE_H_BLADE 
-    
-    ; Line 2: The Extension Logic (Micro Steps)
-    ;   0 (Y):  Step Y. Going right means Y does not change.
-    ;   2 (X):  Step X. Every "Range Point" adds 2 pixels to the Right.
-    ;           (Range=4 adds 8 pixels = 1 full sprite width).
-    ;   ID:     Which tile to use for extensions.
     db 0, 2, WEAPON_TILE_H_BLADE 
     
-
     ; ------------------------------------------------------------------
     ; 1: RIGHT-UP (Diagonal North-East)
     ; ------------------------------------------------------------------
-    ;   -6 (Y): Negative means UP. Moves blade 6px above center.
-    ;    8 (X): Positive means RIGHT. Moves blade 8px right of center.
     db -6, 8, WEAPON_TILE_D_BLADE 
-    
-    ;   -2 (Y): Step Y. Every range point moves the blade 2px UP.
-    ;    2 (X): Step X. Every range point moves the blade 2px RIGHT.
     db -1, 1, WEAPON_TILE_D_BLADE 
     
-
     ; ------------------------------------------------------------------
     ; 2: UP (Facing North)
     ; ------------------------------------------------------------------
-    ;  -10 (Y): Negative UP. 10px above center (clears the player head).
-    ;    0 (X): 0 means exactly centered horizontally on the player.
     db -10, 0, WEAPON_TILE_V_BLADE 
-    
-    ;   -2 (Y): Step Y. Moves 2px UP per range point.
-    ;    0 (X): Step X. No horizontal movement.
     db -2, 0, WEAPON_TILE_V_BLADE 
     
-
     ; ------------------------------------------------------------------
     ; 3: LEFT-UP (North-West) -> Uses X-Flip in code!
     ; ------------------------------------------------------------------
-    ;   -6 (Y): Move UP.
-    ;   -8 (X): Negative means LEFT. Moves 8px to the left.
     db -6, -8, WEAPON_TILE_D_BLADE 
-    
-    ;   -2 (Y): Step UP.
-    ;   -2 (X): Step LEFT (Negative).
     db -1, -1, WEAPON_TILE_D_BLADE 
     
-
     ; ------------------------------------------------------------------
     ; 4: LEFT (West) -> Uses X-Flip in code!
     ; ------------------------------------------------------------------
-    ;    1 (Y): Move 1px down (same as Right).
-    ;   -8 (X): Move 8px LEFT.
     db 1, -8, WEAPON_TILE_H_BLADE 
-    
-    ;    0 (Y): No Y change.
-    ;   -2 (X): Step LEFT (Negative).
     db 0, -2, WEAPON_TILE_H_BLADE
     
-
     ; ------------------------------------------------------------------
     ; 5: LEFT-DOWN (South-West) -> Uses XY-Flip in code!
     ; ------------------------------------------------------------------
-    ;    6 (Y): Positive means DOWN.
-    ;   -8 (X): Negative means LEFT.
     db 6, -8, WEAPON_TILE_D_BLADE 
-    
-    ;    2 (Y): Step DOWN.
-    ;   -2 (X): Step LEFT.
     db 1, -1, WEAPON_TILE_D_BLADE
     
-
     ; ------------------------------------------------------------------
     ; 6: DOWN (South) -> Uses Y-Flip in code!
     ; ------------------------------------------------------------------
-    ;   10 (Y): Move 10px DOWN (below player feet).
-    ;    0 (X): Centered X.
     db 10, 0, WEAPON_TILE_V_BLADE 
-    
-    ;    2 (Y): Step DOWN.
-    ;    0 (X): No X change.
     db 2, 0, WEAPON_TILE_V_BLADE
     
-
     ; ------------------------------------------------------------------
     ; 7: RIGHT-DOWN (South-East) -> Uses Y-Flip in code!
     ; ------------------------------------------------------------------
-    ;    6 (Y): Move DOWN.
-    ;    8 (X): Move RIGHT.
     db 6, 8, WEAPON_TILE_D_BLADE 
-    
-    ;    2 (Y): Step DOWN.
-    ;    2 (X): Step RIGHT.
     db 1, 1, WEAPON_TILE_D_BLADE
 
 
-
 ; ----------------------------------------------------------------
-; Weapon Graphics (Only Blades now)
+; Weapon Graphics (Unchanged)
 ; ----------------------------------------------------------------
 weapon_tiles_start:
-
-    ; Tile 8: Horizontal Blade (Line)
-    weapon_tile_h_blade:
+    ; Tile 7: Horizontal Blade (Line)
     dw `00000000
     dw `00000000
     dw `11111111    
@@ -434,8 +438,7 @@ weapon_tiles_start:
     dw `00000000
     dw `00000000
 
-    ; Tile 10: Vertical Blade
-    weapon_tile_v_blade:
+    ; Tile 8: Vertical Blade
     dw `00010000
     dw `00010000
     dw `00010000
@@ -445,8 +448,7 @@ weapon_tiles_start:
     dw `00010000
     dw `00010000
 
-    ; Tile 12: Diagonal Blade
-    weapon_tile_d_blade:
+    ; Tile 9: Diagonal Blade
     dw `00000001
     dw `00000010
     dw `00000100
@@ -455,5 +457,4 @@ weapon_tiles_start:
     dw `00100000
     dw `01000000
     dw `10000000
-
 weapon_tiles_end:
