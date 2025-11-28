@@ -93,13 +93,14 @@ init_enemies:
     dec c
     jr nz, .param_loop
     
+    ; --- STATUS INIT ---
     xor a                   
     ld [de], a              ; Status = 0 (Alive/Active)
     inc de
 
     pop bc              ; Restore loop counter           
     dec b
-    jr nz, .init_loop       
+    jp nz, .init_loop       
     ret
 
 
@@ -108,12 +109,21 @@ update_enemies:
     ld hl, EnemyData
     ld b, ENEMY_COUNT
 
-.loop:
+    .loop:
     push bc ; Loop counter
     push hl ; Enemy Pointer
 
-    ; HL points to Y Low
+    ; --- Check Status ---
+    push hl
+    ld bc, ENEMY_OFF_STATUS 
+    add hl, bc          ; HL now points to Status byte
+    ld a, [hl]          ; Load Status
+    pop hl              ; Restore HL to start of struct
     
+    cp ENEMY_STATUS_DEAD ; Check if dead
+    jp z, .next_enemy    ; If dead, skip ALL movement logic
+
+    ; HL points to Y Low
     ; Calc dy
     ld a, [hl+] ; Y Low
     ld e, a
@@ -129,8 +139,7 @@ update_enemies:
     ld h, a
     ; HL = signed dy
     
-    ; Save signed dy on stack
-    push hl
+    push hl ; Save signed dy on stack
     
     ; Calculate abs(dy) -> BC
     bit 7, h ; Check if dy is negative
@@ -172,8 +181,7 @@ update_enemies:
     ld h, a
     ; HL = signed dx
     
-    ; Save signed dx on stack
-    push hl
+    push hl ; Save signed dx on stack
     
     ; Calc abs(dx) -> DE
     bit 7, h
@@ -186,7 +194,7 @@ update_enemies:
     cpl
     adc 0
     ld h, a
-.dx_pos:
+    .dx_pos:
     ld d, h
     ld e, l
     ; DE = abs(dx)
@@ -196,7 +204,6 @@ update_enemies:
     ; DE = abs(dx)
     
     ; Compare abs(dx) vs abs(dy)
-    ; DE vs BC
     ld a, d
     cp b
     jr c, .dy_dominant
@@ -205,8 +212,7 @@ update_enemies:
     cp c
     jr c, .dy_dominant
     
-.dx_dominant:
-    ; Move X
+    .dx_dominant:
     call apply_move_x
     
     ; Error += abs(dy) (low byte C)
@@ -234,13 +240,10 @@ update_enemies:
     ; error -= abs(dx)
     sub e
     ld [hl], a
-    
-    ; Move Y
     call apply_move_y
     jr .done_enemy
 
-.dy_dominant:
-    ; Move Y
+    .dy_dominant:
     call apply_move_y
     
     ; Error += abs(dx) (low byte E)
@@ -270,8 +273,21 @@ update_enemies:
     
     ; Move X
     call apply_move_x
+    jr .done_enemy ; Fix: Jump added to prevent crash
 
-.done_enemy:
+    .next_enemy:
+    pop hl ; Enemy Pointer (restore from stack to advance it)
+    
+    ; Advance to next enemy
+    ld de, ENEMY_STRUCT_SIZE
+    add hl, de
+    
+    pop bc ; Counter
+    dec b
+    jp nz, .loop
+    ret
+
+    .done_enemy:
     pop hl ; Signed dx
     pop hl ; Signed dy
     pop hl ; Enemy Pointer
@@ -311,8 +327,7 @@ apply_move_x:
     ld [hl], a
     ret
 
-.move_left:
-    ; Move Left
+    .move_left:
     ld hl, sp+6
     ld a, [hl+]
     ld h, [hl]
@@ -352,8 +367,7 @@ apply_move_y:
     ld [hl], a
     ret
 
-.move_up:
-    ; Move Up
+    .move_up:
     ld hl, sp+6
     ld a, [hl+]
     ld h, [hl]
@@ -381,8 +395,8 @@ init_enemy_sprites:
     ld [hli], a         ; Set Tile Index (Byte 2)
     ld [hli], a         ; Set Attributes (Byte 3)
     
-; Calculate pointer to next enemy struct    
-    ld a, ENEMY_PARAM_COUNT + 1 
+    ; Calculate pointer to next enemy struct    
+    ld a, ENEMY_STRUCT_SIZE
     add a, e            
     ld e, a             
     jr nc, .no_carry    
@@ -407,6 +421,15 @@ draw_enemies:
     push bc             ; Save Loop Counter
     push hl             ; Save OAM Pointer
 
+; --- Check Status in draw loop ---
+    push de
+    ld hl, ENEMY_OFF_STATUS
+    add hl, de          ; HL = Pointer to Status
+    ld a, [hl]
+    pop de              ; Restore DE (Enemy Pointer)
+
+    cp ENEMY_STATUS_DEAD
+    jp z, .hide_force   ; If dead, force hide immediately!
 
 ;--- Y Calculation ---
 
@@ -513,9 +536,16 @@ draw_enemies:
     jr .advance_ptr
 
 
-; --- Pointer correction ---
-    ; Pointer Correction: We jumped out early, so DE is at "X Low"
-    ; We need to align DE to "X High" to continue correctly
+; --- Pointer Alignment for dead enemies
+    .hide_force:
+    ; DE points to Byte 0 (Y Low).
+    ; but .hide expects DE to X High (Byte 3)
+    inc de              
+    inc de              
+    inc de              
+    jr .hide
+
+
     .hide_y:
     inc de              ; jump X Low -> point on X High
     jr .hide

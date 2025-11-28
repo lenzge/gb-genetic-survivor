@@ -11,7 +11,7 @@ init_weapon:
     ld [wWeaponTimer], a
     
     ; Start range of weapon (changeable via gameplay logic)
-    ld a, 0                 
+    ld a, 5                 
     ld [wWeaponRange], a    
     ret
 
@@ -32,7 +32,7 @@ update_weapon:
     ld [wWeaponCooldown], a
     ret
 
-.start_attack:
+    .start_attack:
     ; --- Init Attack ---
     ld a, 1
     ld [wWeaponActive], a
@@ -52,7 +52,7 @@ update_weapon:
     ret
 
 
-.update_swing_logic:
+    .update_swing_logic:
     ; --- Handle Timer ---
     ld a, [wWeaponTimer]
     dec a
@@ -75,14 +75,14 @@ update_weapon:
     call calc_render_dir
     jr .done_update
 
-.end_attack:
+    .end_attack:
     xor a
     ld [wWeaponActive], a
     ld a, WEAPON_REPEAT_DELAY ; Delay before next auto-attack
     ld [wWeaponCooldown], a
     ret
 
-.done_update:
+    .done_update:
     ret
 
 
@@ -458,3 +458,156 @@ weapon_tiles_start:
     dw `01000000
     dw `10000000
 weapon_tiles_end:
+
+
+
+; ================================================================
+; VISUAL COLLISION CHECK (Final Version)
+; ================================================================
+
+DEF HIT_DIST EQU 8   ; Normale Hitbox (8 Pixel)
+
+check_visual_collision:
+    ld a, [wWeaponActive]
+    and a
+    ret z
+
+    ld b, ENEMY_COUNT
+    ld hl, EnemyData
+    ld de, _OAMRAM + 4
+
+    .enemy_loop:
+    push bc             ; Save Loop Counter
+
+    ; --- 1. Check Status ---
+    push hl
+    ld bc, ENEMY_OFF_STATUS
+    add hl, bc
+    ld a, [hl]
+    pop hl
+    
+    cp ENEMY_STATUS_DEAD
+    jp z, .next_enemy   ; Wenn tot, ignorieren
+
+    ; --- 2. Koordinaten laden ---
+    ld a, [de]          ; Y aus OAM
+    and a
+    jp z, .next_enemy   ; Wenn Y=0 (unsichtbar), ignorieren
+    ld b, a             ; B = Enemy Y
+    
+    inc de
+    ld a, [de]          ; X aus OAM
+    ld c, a             ; C = Enemy X
+    dec de              ; DE zurück auf Y
+
+    push hl             ; Save EnemyData Ptr
+    push de             ; Save OAM Ptr
+
+    ; Suche nach Treffer
+    call scan_for_weapon_hit
+    
+    ; Ergebnis (A) in B sichern (Stack-Protection!)
+    ld b, a
+
+    pop de              ; Restore OAM Ptr
+    pop hl              ; Restore EnemyData Ptr
+
+    ld a, b             ; Ergebnis zurückholen
+    and a
+    jr z, .next_enemy   ; Kein Treffer -> Weiter
+
+    ; ==========================
+    ; TREFFER! (HIT)
+    ; ==========================
+    
+    ; 1. Status auf DEAD setzen (im RAM)
+    push hl
+    ld bc, ENEMY_OFF_STATUS
+    add hl, bc
+    ld a, ENEMY_STATUS_DEAD
+    ld [hl], a
+    pop hl
+
+    ; 2. Sprite sofort verstecken (im OAM)
+    xor a
+    ld [de], a          ; Y=0 setzen
+
+    .next_enemy:
+    ld bc, ENEMY_STRUCT_SIZE
+    add hl, bc          ; Next Enemy Data
+    
+    inc de
+    inc de
+    inc de
+    inc de              ; Next OAM Slot
+    
+    pop bc              ; Restore Counter
+    dec b
+    jp nz, .enemy_loop
+    ret
+
+
+; ----------------------------------------------------------------
+; Subroutine: Scannt OAM nach Schwert-Tiles
+; ----------------------------------------------------------------
+scan_for_weapon_hit:
+    ld hl, _OAMRAM + (39 * 4) ; Start bei Sprite 39
+    ld e, 15                  ; Max 15 Sprites prüfen
+
+    .search_loop:
+    inc hl
+    inc hl              ; Point to Tile ID
+    ld a, [hl]
+    dec hl
+    dec hl              ; Back to Y
+
+    ; Ist es ein Schwert Tile?
+    cp WEAPON_TILE_H_BLADE
+    jr z, .check_dist
+    cp WEAPON_TILE_V_BLADE
+    jr z, .check_dist
+    cp WEAPON_TILE_D_BLADE
+    jr z, .check_dist
+    
+    jr .next_candidate
+
+    .check_dist:
+    ; Y Check
+    ld a, [hli]       ; Lade Sword Y
+    sub b             ; SwordY - EnemyY
+    bit 7, a
+    jr z, .pos_y
+    cpl
+    inc a
+    .pos_y:
+    cp HIT_DIST
+    jr nc, .miss_candidate_x
+
+    ; X Check
+    ld a, [hl]        ; Lade Sword X
+    sub c             ; SwordX - EnemyX
+    bit 7, a
+    jr z, .pos_x
+    cpl
+    inc a
+    .pos_x:
+    cp HIT_DIST
+    jr nc, .miss_candidate_x
+
+    ; TREFFER!
+    ld a, 1
+    ret
+
+    .miss_candidate_x:
+    dec hl            ; Korrektur HL zurück auf Y
+
+    .next_candidate:
+    dec hl
+    dec hl
+    dec hl
+    dec hl
+    dec e
+    jr nz, .search_loop
+    
+    xor a
+    ret

@@ -193,12 +193,10 @@ main_loop:
     ld hl, _OAMRAM
     call draw_player
     
-            
-    ; ld hl, _OAMRAM + 4        ; Offset +4 to skip player sprite
     ld hl, _OAMRAM + (39 * 4)   ; Use the last possible sprite slot
-
     call draw_enemies
     call draw_weapon
+    call check_visual_collision
 
 
 
@@ -224,7 +222,7 @@ main_loop:
     call update_camera_hardware
 
 
-    jp main_loop        ; Infinite loop
+jp main_loop        ; Infinite loop
 
 
 
