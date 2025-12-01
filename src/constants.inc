@@ -2,13 +2,15 @@
 
 ; === Enemy data constants ===
 
-DEF ENEMY_COUNT        EQU 8                         ; Number of enemies
-DEF ENEMY_PARAM_COUNT  EQU 7                         ; Bytes for AI parameters       
-DEF ENEMY_STRUCT_SIZE  EQU (2+2+1+ENEMY_PARAM_COUNT+1) ; Total bytes per enemy in WRAM
-                                                     ; Structure: Y (2 bytes), X (2 bytes), Error (1 byte), Params (7 bytes), Status (1 byte)
-DEF ENEMY_OFF_STATUS  EQU 12
-DEF ENEMY_STATUS_DEAD EQU 1
+DEF ENEMY_BASE EQU $C100        ; Reserve memory block for all enemies
 
+DEF ENEMY_COUNT         EQU 8   ; Number of enemies
+DEF ENEMY_PARAM_COUNT   EQU 7   ; Bytes for AI parameters                  
+DEF ENEMY_OFF_STATUS    EQU 12
+DEF ENEMY_STATUS_DEAD   EQU 1
+
+DEF ENEMY_STRUCT_SIZE   EQU (2+2+1+ENEMY_PARAM_COUNT+1) ; Total bytes per enemy in WRAM
+                                ; Structure: Y (2 bytes), X (2 bytes), Error (1 byte), Params (7 bytes), Status (1 byte)
 
 ; === Player data constants ===
 

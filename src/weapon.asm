@@ -473,7 +473,7 @@ check_visual_collision:
     ret z
 
     ld b, ENEMY_COUNT
-    ld hl, EnemyData
+    ld hl, wEnemyData
     ld de, _OAMRAM + 4
 
     .enemy_loop:

@@ -51,23 +51,31 @@ Random16:
 SECTION "OAM DMA", ROM0
 
 ; --- DMA Transfer Routine ---
-; This code must be copied to HRAM (High RAM) at $FF80
+; RunDMA code must be copied to HRAM (High RAM) at $FF80
 ; Because initiating a DMA transfer kills access to ROM and WRAM for about 160 microseconds
 ; The CPU can only read instructions from HRAM
+
 ; **Look up Wiki for more Info**
+
 InitDMA:
-    ld de, RunDMA           ; Source in ROM
-    ld hl, $FF80            ; Destination in HRAM
+    ld de, RunDMA           ; Source
+    ld hl, _HRAM            ; Save destination of our RunDMA function HRAM ($FF80 at the end of OAM)
     ld bc, EndDMA - RunDMA  ; Length
     call memcopy
     ret
 
-RunDMA:
-    ld a, $C0       ; $C0 = High byte of source address ($C000 - Shadow OAM)
-    ldh [rDMA], a   ; Write to DMA register to start transfer
-    ld a, 40        ; Delay counter (160ms) (waiting time (40 * 4 cycles))
+    RunDMA:
+    ld a, $C0       ; Address to be copied: Shadow OAM ($C000 in OAM) ( $"C0"_00 only High Bit of address neccessary)
+    ldh [rDMA], a   ; Writing a start address in rDMA triggers hardcoded DMA transfer 
+                    ; --> Now DMA copys the next exact 160bytes to $FE00->$FE9F (save space at near end of OAM)
+                    ;   --> In our case: Shadow-OAM($C000 WRAM) byte-to-byte into $FE00->$FE9F OAM       
+                    ; --> While CPU runs the save code from _HRAM             
+                    ; This takes exactly 160µs 
+
+    ld a, 40        ; So we keep the CPU busy waiting (40 * 4 cycles = 160µs)
     .wait:
-    dec a           ; Busy wait loop
+    dec a           
     jr nz, .wait    ; The CPU is stuck here while the DMA chip copies sprites
+    
     ret
     EndDMA:

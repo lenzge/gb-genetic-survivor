@@ -2,58 +2,82 @@
 
 SECTION "EnemyCode", ROM0
 
+; ======================================================================================================
+; Init Enemy Position
+; Init Enemy Gene Params
+; Init Enemy Status
+; -> wEnemyData Block: Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
 init_enemies:
-; Init enemies randomly in around the player
-    ld de, EnemyData    ; Pointer to start of enemy memory    
+
+; --- PREPARE REGISTERS --------------------------------------------------------------------------------
+
+    ; Init enemies randomly in around the player
+    ld de, wEnemyData   ; Load the pointer to start of enemy data, into DE    
     ld b, ENEMY_COUNT   ; Loop counter       
 
     .init_loop:
     push bc             ; Save loop counter                 
 
-; --- Y-Position ---
-    ; Spawn inside visible screen vertically:
-    ; spawnY = (PlayerWorldY - VISUAL_CENTER_Y) + Random(0..143)
-    ; This equals CameraY + Random, but camera isn't initialized yet
-    ld hl, wPlayerY
-    ld a, [hl+]             ; Player Y low
-    ld h, [hl]              ; Player Y high
-    ld l, a                 ; HL = PlayerY (16-bit)
+
+; --- INIT Y-POSITION-----------------------------------------------------------------------------------
+
+    ; We want: spawnY = top-screen-edge(wPlayerY - VISUAL_CENTER_Y) + Random(0..143)
     
-    ; Subtract VISUAL_CENTER_Y (72) from HL
+; --- Prepare HL register for 16 bit arithmetic ---
+    ; HL is the only register we can use for 16bit arithmetic, so we need to shift stuff around
+
+    ld hl, wPlayerY     ; Address to PlayerY position data in WRAM
+
+                        ; e.g wPlayerY   = $C140 high byte
+                        ;     wPlayerY+1 = $C141 low byte
+
+    ld a, [hli]         ; put original hl into a and increment afterwards
+    ld h, [hl]          ; PlayerY high (put incremented hl into h)
+    ld l, a             ; PlayerY low (put original hl into l)
+    
+    ; -> Now hl = PlayerY (16-bit)
+    ; -> this works because low byte is always stored first "Little Endian Rule"
+
+    
+; --- Subtract VISUAL_CENTER_Y(72) from HL(wPlayerY) ---
+    ; because want to start at the top-screen-edge
     ld a, l
     sub VISUAL_CENTER_Y
     ld l, a
     ld a, h
-    sbc 0
-    ld h, a
+    sbc 0                   ; -> SBC is neccessary to adjust highbyte if subtraction in lowbyte caused an underflow
+                            ; "Subtract with Carry" sbc = A - 0 - CarryFlag (if we had a carry(L - 72 is negativ) 1 would be subtracted)                            
+    ld h, a                 ; put result back in H
 
-    call Random8
-    and $8F                 ; limit to 0..143 (acceptable quick bound)
-    ld c, a                 ; c = random
+
+; --- Add Random value (0 - 143) ---
+    call Random8            ; Stores a random number 0..255 in A
+    and %1000_1111          ; Limit to 0..143 
+    ld c, a                 ; Save random number in C
 
     ld a, l
-    add c                   ; add random to low
+    add c                   ; Add random to low
     ld l, a
     ld a, h
-    adc 0                   ; add carry to high
+    adc 0                   ; Add carry to high (see explanation above)
     ld h, a
 
+; --- Store final enemy Y-Pos in DE(enemy data block in WRAM)---
     ld a, l
     ld [de], a              ; Store Y Low
     inc de
     ld a, h
     ld [de], a              ; Store Y High
-    inc de
+    inc de                  ; Increment pointer of enemy data
 
-; --- X-Position ---
-    ; spawnX = (PlayerWorldX - VISUAL_CENTER_X) + Random(0..159)
-    ; This equals CameraX + Random, but camera isn't initialized yet
+
+; --- INIT X-POSITION (Analog to Y) --------------------------------------------------------------------
+
     ld hl, wPlayerX
-    ld a, [hl+]             ; Player X low
-    ld h, [hl]              ; Player X high
-    ld l, a                 ; HL = PlayerX (16-bit)
-    
-    ; Subtract VISUAL_CENTER_X (80) from HL
+    ld a, [hli]             
+    ld h, [hl]              
+    ld l, a                 
+
     ld a, l
     sub VISUAL_CENTER_X
     ld l, a
@@ -62,7 +86,7 @@ init_enemies:
     ld h, a
 
     call Random8
-    and $9F                 ; limit to 0..159
+    and %10011111           ; limit to 0..159
     ld c, a
 
     ld a, l
@@ -73,40 +97,64 @@ init_enemies:
     ld h, a
 
     ld a, l
-    ld [de], a              ; Store X Low
+    ld [de], a              
     inc de
     ld a, h
-    ld [de], a              ; Store X High
+    ld [de], a              
     inc de
+     
+
+; --- INIT ERROR ACCUMULATOR ---------------------------------------------------------------------------
+
+    ; Later: e.g. everytime enemy wants to go diagonal left/down it moves left instead and increments 
+    ; this accumulator, as soon as a >=1 --> it moves 1 down and starts over again
 
     xor a
-    ld [de], a              ; Init Error Accumulator
-    inc de
+    ld [de], a              
+    inc de    
 
-; --- Parameter ---
-    ; Initialize random AI parameters
-    ld c, ENEMY_PARAM_COUNT 
-    .param_loop:
-    call Random4
+
+; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
+
+    ld c, ENEMY_PARAM_COUNT ; At the moment 7 bytes are reserved for enemy genes
+    .param_loop:            ; We fill them randomly (later there will be a purpose for everyone)
+    call Random4            ; Stores a random number 0..15 in A 
     ld [de], a
     inc de
     dec c
     jr nz, .param_loop
     
-    ; --- STATUS INIT ---
-    xor a                   
-    ld [de], a              ; Status = 0 (Alive/Active)
+
+; --- INIT ENEMY STATUS --------------------------------------------------------------------------------
+
+    xor a       ; Status = 0 (Alive/Active)                   
+    ld [de], a  
     inc de
 
-    pop bc              ; Restore loop counter           
-    dec b
-    jp nz, .init_loop       
+
+; --- DECREMENT INIT LOOP ------------------------------------------------------------------------------
+
+    ; till all enemies are initialized    
+
+    pop bc  ; Restore loop counter           
+    dec b   ; Decrement enemy counter
+
+    jp nz, .init_loop 
     ret
 
+; Now wEnemyData(DE) block looks like this --> Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
 
+
+
+
+;
+;
+;
+; =======================================================================================================
 update_enemies:
+   
     ; Update all enemies' positions to move straight towards player using Bresenham's line algorithm
-    ld hl, EnemyData
+    ld hl, wEnemyData
     ld b, ENEMY_COUNT
 
     .loop:
@@ -382,11 +430,12 @@ apply_move_y:
     ret
 
 
-
+; =======================================================================================================
 init_enemy_sprites:
+; =======================================================================================================    
     ; Initialize the visual attributes in OAM (Shadow OAM)
     ; We do NOT set X/Y here, because those are calculated every frame in draw_enemies
-    ld de, EnemyData
+    ld de, wEnemyData
     ld b, ENEMY_COUNT
     .init_enemy_sprite:
     inc hl              ; Skip OAM Byte 0 (Y)
@@ -412,8 +461,10 @@ init_enemy_sprites:
 ; Converts World Coordinates (16-bit) to Screen Coordinates (8-bit)
 ; Also handles "Culling" (Hiding sprites that are off-screen) **Look up Wiki for more Info**
 ; -----------------------------------------------------------------
+; =======================================================================================================
 draw_enemies:
-    ld de, EnemyData    ; Source: Logic Data
+; =======================================================================================================    
+    ld de, wEnemyData    ; Source: Logic Data
     ld hl, _OAMRAM + 4  ; Dest: Shadow OAM (Start at sprite #1, #0 is player)
     ld c, ENEMY_COUNT   
 
@@ -589,7 +640,11 @@ draw_enemies:
     jp nz, .draw_loop
     ret
 
+
+
+; =======================================================================================================
 enemy_tile:
+; =======================================================================================================    
     dw `00033000
     dw `00322300
     dw `03222230

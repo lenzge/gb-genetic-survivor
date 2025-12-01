@@ -19,18 +19,21 @@ SECTION "Main", ROM0[$0150]
 
 entry_point:
 ; --- Init stack pointer ---
-    ; Essential! The Stack Pointer (SP) determines where return addresses are saved
-    ; $E000 is the top of WRAM (Working RAM)
+    ; Essential! The Stack Pointer (SP) determines where functions return to after call
+    ; Stack grows downwards
+    ; default = random location in WRAM (not good)
+    ; $E000 is the top of WRAM (biggest WRAM address)
+    ; So e.g. when call wait_for_start returns it is not on a random position in the stack
     ld sp, $E000
 
     
-; --- Wait for user input to generate random seed ---
+; --- Wait for user input to start the game AND generate random seed ---
     ; We use this randomness to seed our RNG
     call wait_for_start
 
 
 ; --- Wait until current frame ends ---
-    ; We don't know where the drawing beam (LY) is when the Game Boy turns on
+    ; We don't know where the drawing beam rLY is when the Game Boy turns on
     ; We must wait for VBlank (LY >= 144) before turning off the LCD
     ; to prevent physical damage to the screen hardware
     .wait_vblank:
@@ -42,11 +45,11 @@ entry_point:
 ; --- LCD off for safe initialization ---
     ; Now it is safe to turn off the LCD
     ; This gives us unlimited VRAM access to load tiles
-    ld a, 0 
+    xor a 
     ld [rLCDC], a
 
 
-; --- Copy DMA Routine in HRAM ---
+; --- Copy RunDMA Routine in HRAM ---
     ; The DMA transfer (OAM copy) blocks WRAM/ROM.
     ; The CPU can only read from HRAM (High RAM) during DMA
     ; **Look up Wiki for more Info**
@@ -107,11 +110,12 @@ entry_point:
 ; --- Initialize player position ---
     ; Must be set before init_enemies so they spawn relative to player
     ld a, 128               ; Start at reasonable world position
-    ld [wPlayerX], a
-    ld [wPlayerY], a
-    xor a
-    ld [wPlayerX+1], a      ; High byte = 0
-    ld [wPlayerY+1], a
+    ld [wPlayerX], a        ; Low bytes = 128 (position in single steps 0-255, exact position)
+    ld [wPlayerY], a        ; Low bytes = 128
+
+    xor a                   ; Same as ld a, 0 (2bytes, 2 cycles) --> xor a (1byte, 1 cycle) (128 xor 128 = 0 -> always sets register to 0)
+    ld [wPlayerX+1], a      ; High byte = 0 (position orientation in 256 steps)
+    ld [wPlayerY+1], a      ; High byte = 0
 
 
 ; --- Initialize enemies ---
@@ -215,7 +219,7 @@ main_loop:
 
 ; Copy sprites to hardware (calls routine in HRAM)
     ; Takes ~160 microseconds
-    call $FF80          ; Address where InitDMA copied code
+    call _HRAM          ; Address where InitDMA copied code
 
 
 ; Set camera hardware registers (SCX/SCY)
@@ -234,41 +238,40 @@ jp main_loop        ; Infinite loop
 ; @param bc: Length
 memcopy:
     ld a, [de]          ; Copy byte from Source
-    ld [hli], a         ; Paste to Dest + Auto-inc HL
+    ld [hli], a         ; Paste to Dest and then Auto-inc HL
     inc de              ; Manually inc DE
     dec bc              ; Decrease counter
     ld a, b             ; Check if BC is zero (16-bit check) (but in two steps because 16bit can't be checked directly)
-    or a, c             ; OR combines bits: if result is not zero, BC wasn't zero (if one of its non-zero, nz flag is set)
-    jp nz, memcopy      ; If not zero, repeat
+    or a, c             ; "OR" combines bits: if result is not zero, BC wasn't zero (if one of its non-zero, nz flag is set)
+    jr nz, memcopy      ; If not zero, repeat
+    
     ret                 
 
 
+    
 ; --- Wait for START button to be pressed ---
-wait_for_start:
-    ld a, [rDIV]
-    ld [wRandomSeed], a    ; Keep updating seed based on timer while waiting
-    
 
+wait_for_start:
+    ld a, [rDIV]        ; Hardware counter in the Game Boy that continuously counts up (0 - 255)
+    ld [wRandomSeed], a ; Permanently overwriting wRandsomSeed thousends of times per second
+                        ; The moment the player presses START it stops --> "random" seed between 0-255
+    
 ; Check for START button using the Matrix
-    ld a, $10              ; Select P14 (Direction keys) - unused here but good reset
-    ld [rP1], a
+    ; The gameboy has 8 buttons but only 4 channels to read them,
+    ; So it groups them in a matrix: Group1 P14 --> direction buttons
+    ;                                Group2 P15 --> action buttons
+
+    ld a, P1F_GET_BTN      ; Select P15 (Action buttons: A, B, Select, Start)
+    ld [rP1], a            ; Load P15 in rP1
     ld a, [rP1]            ; Read twice for stable value
     ld a, [rP1]
-    cpl                    ; Invert bits (0=pressed becomes 1=pressed)
-    and $0F                ; Mask lower 4 bits
-    ld b, a                ; Save D-pad state
+
+    cpl                    ; Invert value of rP1 (all 0=1, all 1=0)
+    and %0000_1000         ; and compares inverted rP1 with %0000_1000 (3rd bit is the START button) --> START pressed => rP1 -> 3rd bit = 0 -> cpl 0=1
+                           ;                                                                             START pressed => rP1 -> %0000_1000                               
+    jr z, wait_for_start   ; If Zero flag is set(rP1 != %0000_1000) keep waiting (Start not pressed)
     
-    ld a, $20              ; Select P15 (Action buttons: A, B, Select, Start)
-    ld [rP1], a
-    ld a, [rP1]            ; Read twice for stable value
-    ld a, [rP1]
-    cpl
-    and $0F
-    or b                   ; Combine with D-pad
-    and $08                ; Check START button (bit 3 of action buttons)
-    jr z, wait_for_start   ; If Zero flag set (result 0), Start not pressed (If not pressed, keep waiting)
-    
-    ld a, $30              ; Reset P1, Deselect buttons
+    ld a, P1F_GET_NONE     ; Reset rP1, Deselect buttons
     ld [rP1], a
 
     ret
