@@ -110,25 +110,46 @@ init_enemies:
     ; this accumulator, as soon as a >=1 --> it moves 1 down and starts over again
 
     xor a
-    ld [de], a              
-    inc de    
 
-
-; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
-
-    ld c, ENEMY_PARAM_COUNT ; At the moment 7 bytes are reserved for enemy genes
-    .param_loop:            ; We fill them randomly (later there will be a purpose for everyone)
-    call Random4            ; Stores a random number 0..15 in A 
-    ld [de], a
+    ld [de], a  ; Init Error Accumulator    (Offset 4)
     inc de
-    dec c
-    jr nz, .param_loop
-    
+
 
 ; --- INIT ENEMY STATUS --------------------------------------------------------------------------------
 
-    xor a       ; Status = 0 (Alive/Active)                   
-    ld [de], a  
+    ld [de], a  ; Init Status -> 0 = Active (Offset 5) 
+    inc de
+
+
+; --- INIT STATE TIMER ---------------------------------------------------------------------------------    
+    ld [de], a  ; Init State Timer          (Offset 6)
+    inc de
+
+
+; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
+    ; Gene 0: AI Type                       (Offset 7)
+    ; For now, force Type 0 (Chaser)
+    ld [de], a
+    inc de
+
+    ; Gene 1: Speed                         (Offset 8)
+    call Random4 ; Random 0-15
+    ld [de], a
+    inc de
+    
+    ; Gene 2: Param A                       (Offset 9)
+    call Random8
+    ld [de], a
+    inc de
+    
+    ; Gene 3: Param B                       (Offset 10)
+    call Random8
+    ld [de], a
+    inc de
+    
+    ; Gene 4: Param C                       (Offset 11)
+    call Random8
+    ld [de], a
     inc de
 
 
@@ -152,24 +173,55 @@ init_enemies:
 ;
 ; =======================================================================================================
 update_enemies:
-   
-    ; Update all enemies' positions to move straight towards player using Bresenham's line algorithm
     ld hl, wEnemyData
     ld b, ENEMY_COUNT
 
-    .loop:
-    push bc ; Loop counter
-    push hl ; Enemy Pointer
+.loop:
+    push bc ; Save Loop Counter
+    push hl ; Save Enemy Pointer
 
-    ; --- Check Status ---
+    ; Check Status (Offset 5)
     push hl
-    ld bc, ENEMY_OFF_STATUS 
-    add hl, bc          ; HL now points to Status byte
-    ld a, [hl]          ; Load Status
-    pop hl              ; Restore HL to start of struct
+    ld bc, OFF_ENEMY_STATUS
+    add hl, bc
+    ld a, [hl]
+    pop hl
+    or a
+    jr nz, .next_enemy ; If Status != 0, skip
+
+    ; Get AI Type (Offset 7)
+    push hl
+    ld bc, OFF_ENEMY_GENE_TYPE
+    add hl, bc
+    ld a, [hl]
+    pop hl
     
-    cp ENEMY_STATUS_DEAD ; Check if dead
-    jp z, .next_enemy    ; If dead, skip ALL movement logic
+    ; Dispatcher
+    ; For now, we only have Type 0. 
+    ; Later: Jump Table based on A
+    cp 0
+    call z, ai_chaser_update
+
+.next_enemy:
+    pop hl ; Restore Enemy Pointer
+    ld bc, ENEMY_STRUCT_SIZE
+    add hl, bc ; Advance to next enemy
+    
+    pop bc ; Restore Loop Counter
+    dec b
+    jp nz, .loop
+    ret
+
+; ==========================================================
+; AI TYPE 0: CHASER
+; Moves straight towards the player using Bresenham
+; Input: HL = Pointer to Enemy Struct (Start)
+; ==========================================================
+ai_chaser_update:
+    ; HL points to Start (Y Low)
+    
+    cp OFF_ENEMY_STATUS ; Check if dead
+    ret z       ; If dead, skip ALL movement logic
 
     ; HL points to Y Low
     ; Calc dy
@@ -183,30 +235,32 @@ update_enemies:
     sub e           ; subtract low from low
     ld l, a
     ld a, [wPlayerY+1]
-    sbc d           ; subtract high from high with carry from low byte
+    sbc d
     ld h, a
     ; HL = signed dy
     
     push hl ; Save signed dy on stack
     
-    ; Calculate abs(dy) -> BC
-    bit 7, h ; Check if dy is negative
-    jr z, .dy_pos ; if negative, make two's complement
+    ; Calc abs(dy) -> BC
+    bit 7, h
+    jr z, .dy_pos
     ld a, l
-    cpl ; turn bits
+    cpl
     inc a
     ld l, a
     ld a, h
     cpl
     adc 0
-    ld h, a ; hl is positive now
+    ld h, a
 .dy_pos:
     ld b, h
     ld c, l
     ; BC = abs(dy)
     
     ; Get Enemy Pointer again
-    ld hl, sp+2 ; Skip [Signed dy] -> [Enemy Pointer]
+    ; Stack: [Signed dy], [Ret Addr], [Enemy Ptr], [Counter]
+    ; We need [Enemy Ptr] which is at SP+4
+    ld hl, sp+4 
     ld a, [hl+]
     ld h, [hl]
     ld l, a
@@ -247,7 +301,7 @@ update_enemies:
     ld e, l
     ; DE = abs(dx)
     
-    ; Stack: [Signed dx], [Signed dy], [Enemy Pointer], [Counter]
+    ; Stack: [Signed dx], [Signed dy], [Ret Addr], [Enemy Ptr], [Counter]
     ; BC = abs(dy)
     ; DE = abs(dx)
     
@@ -265,47 +319,41 @@ update_enemies:
     
     ; Error += abs(dy) (low byte C)
     ; Get Error Ptr
-    ld hl, sp+4 ; [Signed dx, Signed dy, Enemy Ptr]
+    ; Stack: [Signed dx], [Signed dy], [Ret Addr], [Enemy Ptr]
+    ; Enemy Ptr is at SP+6
+    ld hl, sp+6 
     ld a, [hl+]
     ld h, [hl]
     ld l, a
-    ld a, 4
-    add l
-    ld l, a
-    ld a, 0
-    adc h
-    ld h, a
+    ld bc, OFF_ENEMY_ERROR
+    add hl, bc
     ; HL = Error Ptr
     
     ld a, [hl]
-    add c
+    add c ; Add abs(dy)
     ld [hl], a
     
     ; if error >= abs(dx) (low byte E)
     cp e
-    jr c, .done_enemy
+    jr c, .ai_ret
     
     ; error -= abs(dx)
     sub e
     ld [hl], a
     call apply_move_y
-    jr .done_enemy
+    jr .ai_ret
 
     .dy_dominant:
     call apply_move_y
     
     ; Error += abs(dx) (low byte E)
     ; Get Error Ptr
-    ld hl, sp+4
+    ld hl, sp+6
     ld a, [hl+]
     ld h, [hl]
     ld l, a
-    ld a, 4
-    add l
-    ld l, a
-    ld a, 0
-    adc h
-    ld h, a
+    ld bc, OFF_ENEMY_ERROR
+    add hl, bc
     
     ld a, [hl]
     add e
@@ -313,7 +361,7 @@ update_enemies:
     
     ; if error >= abs(dy) (low byte C)
     cp c
-    jr c, .done_enemy
+    jr c, .ai_ret
     
     ; error -= abs(dy)
     sub c
@@ -321,37 +369,16 @@ update_enemies:
     
     ; Move X
     call apply_move_x
-    jr .done_enemy ; Fix: Jump added to prevent crash
+    jr .ai_ret ; Fix: Jump added to prevent crash
 
-    .next_enemy:
-    pop hl ; Enemy Pointer (restore from stack to advance it)
-    
-    ; Advance to next enemy
-    ld de, ENEMY_STRUCT_SIZE
-    add hl, de
-    
-    pop bc ; Counter
-    dec b
-    jp nz, .loop
-    ret
-
-    .done_enemy:
+.ai_ret:
     pop hl ; Signed dx
     pop hl ; Signed dy
-    pop hl ; Enemy Pointer
-    
-    ; Advance to next enemy
-    ld de, ENEMY_STRUCT_SIZE
-    add hl, de
-    
-    pop bc ; Counter
-    dec b
-    jp nz, .loop
     ret
 
 apply_move_x:
     ; Check signed dx (at SP+2)
-    ; Stack: [Ret], [Signed dx], [Signed dy], [Enemy Ptr]
+    ; Stack: [Ret], [Signed dx], [Signed dy], [Ret Addr (AI)], [Enemy Ptr]
     ld hl, sp+2
     ld a, [hl+] ; Low
     ld h, [hl]  ; High
@@ -359,8 +386,8 @@ apply_move_x:
     jr nz, .move_left
     
     ; Move Right
-    ; Get Enemy Ptr from stack (SP+6)
-    ld hl, sp+6
+    ; Get Enemy Ptr from stack (SP+8)
+    ld hl, sp+8
     ld a, [hl+]
     ld h, [hl]
     ld l, a
@@ -375,8 +402,9 @@ apply_move_x:
     ld [hl], a
     ret
 
-    .move_left:
-    ld hl, sp+6
+.move_left:
+    ; Move Left
+    ld hl, sp+8
     ld a, [hl+]
     ld h, [hl]
     ld l, a
@@ -393,7 +421,7 @@ apply_move_x:
 
 apply_move_y:
     ; Check signed dy (at SP+4)
-    ; Stack: [Ret], [Signed dx], [Signed dy], [Enemy Ptr]
+    ; Stack: [Ret], [Signed dx], [Signed dy], [Ret Addr (AI)], [Enemy Ptr]
     ld hl, sp+4
     ld a, [hl+]
     ld h, [hl]
@@ -401,7 +429,7 @@ apply_move_y:
     jr nz, .move_up
     
     ; Move Down
-    ld hl, sp+6 ; Enemy Ptr
+    ld hl, sp+8 ; Enemy Ptr
     ld a, [hl+]
     ld h, [hl]
     ld l, a
@@ -415,8 +443,9 @@ apply_move_y:
     ld [hl], a
     ret
 
-    .move_up:
-    ld hl, sp+6
+.move_up:
+    ; Move Up
+    ld hl, sp+8
     ld a, [hl+]
     ld h, [hl]
     ld l, a
@@ -444,7 +473,7 @@ init_enemy_sprites:
     ld [hli], a         ; Set Tile Index (Byte 2)
     ld [hli], a         ; Set Attributes (Byte 3)
     
-    ; Calculate pointer to next enemy struct    
+; Calculate pointer to next enemy struct    
     ld a, ENEMY_STRUCT_SIZE
     add a, e            
     ld e, a             
@@ -474,12 +503,12 @@ draw_enemies:
 
 ; --- Check Status in draw loop ---
     push de
-    ld hl, ENEMY_OFF_STATUS
+    ld hl, OFF_ENEMY_STATUS
     add hl, de          ; HL = Pointer to Status
     ld a, [hl]
     pop de              ; Restore DE (Enemy Pointer)
 
-    cp ENEMY_STATUS_DEAD
+    cp OFF_ENEMY_STATUS
     jp z, .hide_force   ; If dead, force hide immediately!
 
 ;--- Y Calculation ---
@@ -629,7 +658,7 @@ draw_enemies:
     push hl
     ld h, d
     ld l, e
-    ld bc, ENEMY_PARAM_COUNT + 1 ; Params + Status
+    ld bc, ENEMY_STRUCT_SIZE - 5 ; Skip remaining bytes
     add hl, bc
     ld d, h
     ld e, l

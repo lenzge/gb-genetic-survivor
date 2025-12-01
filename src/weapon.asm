@@ -481,12 +481,12 @@ check_visual_collision:
 
     ; --- 1. Check Status ---
     push hl
-    ld bc, ENEMY_OFF_STATUS
+    ld bc, OFF_ENEMY_STATUS
     add hl, bc
     ld a, [hl]
     pop hl
     
-    cp ENEMY_STATUS_DEAD
+    cp OFF_ENEMY_STATUS
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
     ; --- 2. Koordinaten laden ---
@@ -522,9 +522,9 @@ check_visual_collision:
     
     ; 1. Status auf DEAD setzen (im RAM)
     push hl
-    ld bc, ENEMY_OFF_STATUS
+    ld bc, OFF_ENEMY_STATUS
     add hl, bc
-    ld a, ENEMY_STATUS_DEAD
+    ld a, OFF_ENEMY_STATUS
     ld [hl], a
     pop hl
 
