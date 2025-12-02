@@ -38,7 +38,7 @@ DEF VISUAL_CENTER_Y    EQU 72   ; Logical Center of screen Y (144 / 2)
 DEF PLAYER_RENDER_X       EQU 84   ; Hardware Center of screen X --> 80 - 4(Center) + 8 (Hardware Offset)
 DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Center) + 16 (Hardware Offset)
 
-DEF PLAYER_MOVE_SPEED       EQU 1    ; Pixels per frame movement speed
+DEF PLAYER_MOVE_SPEED       EQU 2    ; Pixels per frame movement speed
 DEF PLAYER_MOVE_ANIM_SPEED  EQU 10   ; Animation speed (higher = slower)
 
 DEF DIR_RIGHT       EQU 0
@@ -63,8 +63,8 @@ DEF WEAPON_TILE_D_BLADE  EQU 9  ; Diagonal blade
 ; The swing logic uses the 8 cardinal directions (45 degrees per step)
 
                                 ; 360*  180*  90*
-DEF WEAPON_ARC_STEPS    EQU  8  ;   8     5    3
-DEF WEAPON_START_OFFSET EQU -4  ;  -4    -2   -1    ; Start 2 directions "back" relative to player facing
+DEF WEAPON_ARC_STEPS    EQU  3  ;   8     5    3
+DEF WEAPON_START_OFFSET EQU -1  ;  -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
 DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)

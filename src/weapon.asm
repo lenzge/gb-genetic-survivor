@@ -11,7 +11,7 @@ init_weapon:
     ld [wWeaponTimer], a
     
     ; Start range of weapon (changeable via gameplay logic)
-    ld a, 5                 
+    ld a, 0                 
     ld [wWeaponRange], a    
     ret
 

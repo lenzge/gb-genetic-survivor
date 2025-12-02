@@ -576,87 +576,72 @@ draw_enemies:
 
 ; --- Check Enemy Status -------------------------------------------------------------------------------
     ld hl, OFF_ENEMY_STATUS
-    add hl, de           ; Point to byte 5 = status
-    ld a, [hl]           ; Load status
+    add hl, de              ; Point to byte 5 = status
+    ld a, [hl]              ; Load status
 
-    cp ENEMY_STATUS_DEAD ; Compare A(Status) with ENEMY_STATUS_DEAD(1) 
-    jp z, .force_hiding  ; If Status=1 --> dead, hide enemy !
-
-
-
-
+    cp ENEMY_STATUS_DEAD    ; Compare A(Status) with ENEMY_STATUS_DEAD(1) 
+    jp z, .hide_dead_enemy  ; If Status=1 --> dead, hide enemy !
+                         
+                            ; If alive, go on
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    
 ;--- Enemy Y-Draw Location -----------------------------------------------------------------------------
 
-    ; Formula: ScreenY = (EnemyWorldY - CameraY) + HardwareOffsetScreenY = (EnemyWorldY - CameraY) + 16   
-    ld a, [de]          ; Load Enemy Y Low
-    ld b, a
+; Formula: ScreenY = (EnemyWorldY - CameraY) + HardwareOffsetScreenY(16)
+    ld a, [de]          
+    ld b, a             ; Load EnemyY Low in B
     inc de
-    ld a, [de]          ; Load Enemy Y High
-    ld h, a
-    inc de              ; DE points now on X Low (Byte 2)
+    ld a, [de]          
+    ld h, a             ; Load EnemyY High in H
+
+    inc de              ; DE points now on EnemyX Low (Byte 2)
 
     ; Subtraction: EnemyY - CameraY
-    ld a, [wCameraY]    ; Cam Y Low
-    ld l, a
-    ld a, b
-    sub l
+    ld a, [wCameraY]    
+    ld l, a             ; Load CamY Low in L
+    ld a, b             ; 
+    sub l               ; B(EnemyY Low) - L(CamY Low)
     ld b, a             ; B = Diff Low Byte
 
     ld a, [wCameraY+1]  ; Cam Y High
     ld l, a
     ld a, h
-    sbc l               ; A = Diff High Byte
+    sbc l               ; A = Diff High Byte (says how many screens the enemy is away)
 
 
-    ; --- GHOSTING CHECK (Y) --- **Look up Wiki for more Info**
-    ; If the enemy is truly on screen, the distance to the camera must be small (< 255).
+; --- GHOSTING CHECK Y --- **Look up Wiki for more Info**
+    ; If the enemy is truly on screen, the distance to the camera must be small < 255
     ; Therefore, the High Byte of the difference (A) MUST be 0.
     ; If A != 0, the enemy is screens away (or negative direction).
     or a                ; checks if A == 0
-    jr nz, .hide_y      ; If A != 0, enemy is too far -> Hide
+    jr nz, .hide_bad_Y_enemy      ; If A != 0, enemy is too far -> Hide
 
-    ; Add Offset +16 (Only if High Byte == 0)
+; --- Add Offset +16 (Only if High Byte == 0)
     ld a, b
-    add 16              ; Add Offset
-    ld b, a             ; B is now the candidate Screen Y
+    add 16              ; Add Offset to low byte (Gameboy has a hardware offset we need to add 16 for sprites to appear in screen)
+    ld b, a             ; B is now enemy on Screen Y low
     
 
-    ; --- BOTTOM BOUNDARY CHECK ---
-    ; Screen height is 144. +16 Offset = 160. 
-    ; We allow a small buffer, but if > 176, it's off the bottom.
-    ld a, b
+; --- BOTTOM BOUNDARY CHECK ---
+    ; Ghosting checks only if enemy is in or ouside of 256
+    ; But Screen height is 144 + 16 Offset = 160 
+    ; So we need to check if enemy < 256 is also < 176 (160 + another 16 buffer for sprite itself)
+    ld a, b             
     cp 176              ; everything over 176 is outside off bottom
-    jr nc, .hide_y      ; if B >= 176 -> hide
+    jr nc, .hide_bad_Y_enemy      ; If B >= 176 -> hide
+                        ; If B < 176 -> check x
+
+    push bc             ; Save calculated Enemy Screen Y low (B)                    
 
 
-
-;--- Enemy Y-Draw Location -----------------------------------------------------------------------------
-    ; Formula: ScreenX = (EnemyWorldX - CameraX) + HardwareOffset (8)
+;--- Enemy X-Draw Location -----------------------------------------------------------------------------
+    ; Formula: ScreenX = (EnemyWorldX - CameraX) + HardwareOffsetScreenX(8)
 
     ld a, [de]          ; Enemy X Low
     ld h, a
     inc de              ; DE points now on X High (byte 3)
     ld a, [de]          ; Enemy X High
-    
-    push bc             ; Save calculated Y (in B) to stack
     
     ld b, a             ; B = Enemy X High
     ld a, [wCameraX]
@@ -671,46 +656,56 @@ draw_enemies:
     sbc l               ; A = Diff High
 
 
-; --- GHOSTING CHECK (Y) ---
+; --- GHOSTING CHECK X ---
     ; Same logic: High Byte of difference MUST be 0
 
     or a                ; Checks if A == 0
-    jr nz, .hide_x_pop  ; If not 0 -> hide
+    jr nz, .hide_bad_X_enemy      ; If not 0 -> hide
     
-
 ; Add Offset +8 (only if High Byte == 0)
     ld a, h
-    add 8               ; Offset
-    ld h, a             ; H is now Screen X
+    add 8               ; Add Offset to low byte (Gameboy has a hardware offset we need to add 16 for sprites to appear in screen)
+    ld h, a             ; H is now enemy on Screen X low
 
     
 ; --- RIGHT BOUNDARY CHECK ---
     ; Screen width 160 + 8 Offset = 168 + Buffer = 176
     ld a, h
-    cp 176              ; Screen Width 160 + Buffer
-    jr nc, .hide_x_pop
+    cp 176              ; Screen Width 160 + 8 Offset + 8 Buffer 
+    jr nc, .hide_bad_X_enemy
 
 
-; --- DRAW ---
-    pop bc              ; Restore Y (B) from Stack
-    ld c, h             ; Copy X (H) to C
+; --- Write Enemy in OAM --------------------------------------------------------------------------------
+    
+    ;Sprite Hardware Structure in Shadow OAM:
+    ; Byte	Function	            Size	
+    ; 0	    Y-Position (Screen)	    1 Byte	
+    ; 1	    X-Position (Screen)	    1 Byte	
+    ; 2	    Tile ID             	1 Byte	
+    ; 3	    Attributes (Flags)	    1 Byte
+
+
+    pop bc              ; Restore Enemy ScreenY low (B)
+    ld c, h             ; Copy    Enemy ScreenX low (H) to C
+    
     pop hl              ; Restore OAM Pointer
     
-    ld a, b             ; Write Y to OAM
-    ld [hli], a
-    ld a, c             ; Write X to OAM
-    
-    ld [hli], a
-    ld a, 0             ; Tile
-    ld [hli], a
-    ld a, 0             ; Attr
-    ld [hli], a
+    ld a, b             
+    ld [hli], a         ; Write Enemy ScreenY low to OAM
+    ld a, c             
+    ld [hli], a         ; Write Enemy ScreenX low to OAM
+
+    xor a             
+    ld [hli], a         ; Write Tile ID to OAM             
+    ld [hli], a         ; Write Attribute to OAM and increment hl to be ready for next enemy
     
     jr .advance_ptr
 
 
-; --- Pointer Alignment for dead enemies
-    .force_hiding:
+; --- Pointer Adjustment to Hide Enemies ----------------------------------------------------------------
+
+; --- We came here from "Enemy is dead status" ---
+    .hide_dead_enemy:
     ; DE points to Byte 0 (Y Low).
     ; but .hide expects DE to X High (Byte 3)
     inc de              
@@ -718,47 +713,54 @@ draw_enemies:
     inc de              
     jr .hide
 
-
-    .hide_y:
+; --- We came here from "EnemyWorldY is outside of screen" ---
+    ; DE points to Byte 2
+    ; but .hide expects DE to X High (Byte 3)
+    .hide_bad_Y_enemy:
     inc de              ; jump X Low -> point on X High
     jr .hide
 
 
-; Stack Clean: We pushed Y (B) but jumped out. Pop it    
-    .hide_x_pop:
-    pop bc              ; clean up stack (Y)
-    ; DE points already to X High, do nothing
+; --- We came here from "EnemyWordX is outside of screen" ---
+    ; DE points to Byte 3 (X High), do nothing  
+    .hide_bad_X_enemy:
+    pop bc              ; Clean up stack (Enemy Screen Y low) not neccessary because we cancel/hide this enemy here
+    
 
-
-; To hide a sprite, set Y=0.    
+; --- HIDE Enemy ---------------------------------------------------------------------------------------
+    ; To hide a sprite, set Y=0    
     .hide:
     pop hl              ; Restore OAM Pointer
     xor a
     ld [hli], a         ; Y=0 (Hide)
-    ld [hli], a         ; X
-    ld [hli], a         ; Tile
-    ld [hli], a         ; Attr
+    ld [hli], a         ; X=0
+    ld [hli], a         ; Tile=0
+    ld [hli], a         ; Attr=0
 
 
-; Prepare DE for next enemy
+
+; -- Prepare DE for next enemy -------------------------------------------------------------------------
     ; DE currently points to X High (Byte 3)
     .advance_ptr:
-    inc de              ; points to Error Byte (Byte 4)
-    inc de              ; points to Start Params (Byte 5)
 
+; --- Skip Bytes till next enemy: Error Byte(4), Status(5), State(6), Genes(7-12) ---    
+    push hl     ; Save OAM pointer
 
-; Skip Parameters and Status    
-    push hl
-    ld h, d
-    ld l, e
-    ld bc, ENEMY_STRUCT_SIZE - 5 ; Skip remaining bytes
-    add hl, bc
-    ld d, h
-    ld e, l
-    pop hl
-    
-    pop bc              ; Restore Loop Counter
-    dec c
+    ld h, d     
+    ld l, e     ; Copy DE to HL
+
+    ld bc, ENEMY_STRUCT_SIZE - 3 ; Skip remaining bytes
+    add hl, bc  ; Pointer + 9
+
+    ld d, h     
+    ld e, l     ; Copy HL back to DE
+
+    ; --> DE points now to byte 0 of next enemy
+
+    pop hl      ; Restore OAM pointer
+
+    pop bc      ; Restore Loop Counter
+    dec c       ; Next enemy
     jp nz, .draw_loop
     ret
 
@@ -766,7 +768,6 @@ draw_enemies:
 
 ; =======================================================================================================
 enemy_tile:
-; =======================================================================================================    
     dw `00033000
     dw `00322300
     dw `03222230
