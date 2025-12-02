@@ -11,8 +11,11 @@ DEF ENEMY_COUNT        EQU 8    ; Number of enemies
 DEF OFF_ENEMY_Y        EQU 0 ; Word (2 Bytes)
 DEF OFF_ENEMY_X        EQU 2 ; Word (2 Bytes)
 DEF OFF_ENEMY_ERROR    EQU 4 ; Byte - Bresenham Error Accumulator
-DEF OFF_ENEMY_STATUS   EQU 5 ; Byte - 0=Active, 1=Dead
+DEF OFF_ENEMY_STATUS   EQU 5 ; Byte - 0=Active, 1=Dead                      --> (TODO: better create dedicated ENEMY_STATE_DEAD=1, ENEMY_STATE_ACTIVE=0)
 DEF OFF_ENEMY_STATE    EQU 6 ; Byte - Internal State Timer (not inherited)
+
+DEF ENEMY_STATUS_ACTIVE EQU 0
+DEF ENEMY_STATUS_DEAD   EQU 1
 
 ; --- Genes (Mutable Parameters) ---
 DEF OFF_ENEMY_GENE_TYPE  EQU 7 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)

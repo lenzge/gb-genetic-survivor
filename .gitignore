@@ -1,2 +1,4 @@
 /build/
 /ref/
+src/main.gb
+src/main.o

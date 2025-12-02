@@ -486,7 +486,7 @@ check_visual_collision:
     ld a, [hl]
     pop hl
     
-    cp OFF_ENEMY_STATUS
+    cp ENEMY_STATUS_DEAD
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
     ; --- 2. Koordinaten laden ---
@@ -524,7 +524,7 @@ check_visual_collision:
     push hl
     ld bc, OFF_ENEMY_STATUS
     add hl, bc
-    ld a, OFF_ENEMY_STATUS
+    ld a, ENEMY_STATUS_DEAD
     ld [hl], a
     pop hl
 

@@ -2,11 +2,12 @@
 
 SECTION "EnemyCode", ROM0
 
-; ======================================================================================================
+
 ; Init Enemy Position
 ; Init Enemy Gene Params
 ; Init Enemy Status
 ; -> wEnemyData Block: Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
+; ======================================================================================================
 init_enemies:
 
 ; --- PREPARE REGISTERS --------------------------------------------------------------------------------
@@ -176,75 +177,80 @@ update_enemies:
     ld hl, wEnemyData
     ld b, ENEMY_COUNT
 
-.loop:
-    push bc ; Save Loop Counter
-    push hl ; Save Enemy Pointer
+    .loop:
+    push bc                 ; Save Loop Counter
+    push hl                 ; Push 1# Enemy Pointer
 
-    ; Check Status (Offset 5)
-    push hl
+
+; --- Check Status (Offset 5) ---
+    push hl                 ; Push 2# Enemy Pointer
     ld bc, OFF_ENEMY_STATUS
     add hl, bc
     ld a, [hl]
-    pop hl
+    pop hl                  ; Restore 2# Enemy Pointer
     or a
-    jr nz, .next_enemy ; If Status != 0, skip
+    jr nz, .next_enemy      ; If Status != 0, skip further params
 
-    ; Get AI Type (Offset 7)
-    push hl
+
+; --- Get AI Type (Offset 7) ---
+    push hl                 ; Push 3# Enemy Pointer
     ld bc, OFF_ENEMY_GENE_TYPE
     add hl, bc
     ld a, [hl]
-    pop hl
+    pop hl                  ; Restore 3# Enemy Pointer
     
-    ; Dispatcher
-    ; For now, we only have Type 0. 
+    ; --- Dispatcher ---
+    ; For now, we only have Type 0 (see init code above)
     ; Later: Jump Table based on A
-    cp 0
+    cp 0                    ; Compares a with 0, zFlag set when a=0
     call z, ai_chaser_update
 
-.next_enemy:
-    pop hl ; Restore Enemy Pointer
+
+    .next_enemy:
+    pop hl                  ; Restore any Enemy Pointer
     ld bc, ENEMY_STRUCT_SIZE
-    add hl, bc ; Advance to next enemy
+    add hl, bc              ; Advance to next enemy
     
-    pop bc ; Restore Loop Counter
+    pop bc                  ; Restore Loop Counter
     dec b
     jp nz, .loop
     ret
 
-; ==========================================================
+
+
+
 ; AI TYPE 0: CHASER
 ; Moves straight towards the player using Bresenham
 ; Input: HL = Pointer to Enemy Struct (Start)
-; ==========================================================
+; =======================================================================================================
 ai_chaser_update:
-    ; HL points to Start (Y Low)
-    
-    cp OFF_ENEMY_STATUS ; Check if dead
-    ret z       ; If dead, skip ALL movement logic
 
-    ; HL points to Y Low
-    ; Calc dy
-    ld a, [hl+] ; Y Low
-    ld e, a
-    ld a, [hl+] ; Y High
-    ld d, a
-    ; DE = Enemy Y
+    ; HL points to Enemydata Start (Y Low)
+
+; --- Calc Signed Y Distance dy ---
+    ld a, [hli]
+    ld e, a             ; Enemy Y Low
+    ld a, [hli] 
+    ld d, a             ; Enemy Y High 
+    ; --> ; DE = EnemyY
     
-    ld a, [wPlayerY] ; Y Low
-    sub e           ; subtract low from low
-    ld l, a
-    ld a, [wPlayerY+1]
-    sbc d
+    ld a, [wPlayerY]    ; PlayerY Low
+    sub e               ; (PlayerY Low) - (EnemyY Low)
+    ld l, a              
+    ld a, [wPlayerY+1]  ; PlayerY High
+    sbc d               ; (PlayerY High) - (EnemyY High)
     ld h, a
-    ; HL = signed dy
+    ; --> HL = signed dy
     
-    push hl ; Save signed dy on stack
+
+    push hl ; Save [Signed dy] on stack (mit Vorzeichen)
     
-    ; Calc abs(dy) -> BC
-    bit 7, h
-    jr z, .dy_pos
-    ld a, l
+
+; --- Calc Absolute Y Distance abs(dy) ---
+    bit 7, h        ; Check if sign in HighByte is negativ(1) or positiv(0) (Bit 7 is the sign )
+    jr z, .dy_pos   ; if positiv then jump
+    
+    ld a, l         ; 2-Complement -> turn sign
     cpl
     inc a
     ld l, a
@@ -252,28 +258,35 @@ ai_chaser_update:
     cpl
     adc 0
     ld h, a
-.dy_pos:
+
+    .dy_pos:
     ld b, h
     ld c, l
-    ; BC = abs(dy)
+    ; --> BC = abs(dy)
     
-    ; Get Enemy Pointer again
-    ; Stack: [Signed dy], [Ret Addr], [Enemy Ptr], [Counter]
+
+; --- Get Enemy Pointer again ---
+    ; HL Stack: [Signed dy]             Last push in ai_chaser_update
+    ;           [Ret ai_chaser_update]  Is pushed automatic when call ai_chaser_update
+    ;           [Enemy Ptr]             1# Enemy Ptr push in .loop (see above)
+    ;           [Counter]               1# Counter push in .loop
+
     ; We need [Enemy Ptr] which is at SP+4
     ld hl, sp+4 
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     ld l, a
-    ; HL = Enemy Pointer
+    ; --> HL = Enemy Pointer
+
     inc hl
-    inc hl ; Point to X
+    inc hl ; Point to EnemyX
     
-    ; Calc dx
-    ld a, [hl+] ; X Low
+
+; --- Calc Signed X-Distance dx (analog to Y)---
+    ld a, [hli] 
     ld e, a
-    ld a, [hl+] ; X High
+    ld a, [hli]
     ld d, a
-    ; DE = Enemy X
     
     ld a, [wPlayerX]
     sub e
@@ -281,11 +294,9 @@ ai_chaser_update:
     ld a, [wPlayerX+1]
     sbc d
     ld h, a
-    ; HL = signed dx
     
-    push hl ; Save signed dx on stack
+    push hl
     
-    ; Calc abs(dx) -> DE
     bit 7, h
     jr z, .dx_pos
     ld a, l
@@ -299,57 +310,78 @@ ai_chaser_update:
     .dx_pos:
     ld d, h
     ld e, l
-    ; DE = abs(dx)
+    ; --> DE = abs(dx)
     
-    ; Stack: [Signed dx], [Signed dy], [Ret Addr], [Enemy Ptr], [Counter]
-    ; BC = abs(dy)
-    ; DE = abs(dx)
-    
-    ; Compare abs(dx) vs abs(dy)
-    ld a, d
+
+; -----------------------
+; HL Stack: [Signed dx]
+;           [Signed dy]
+;           [Ret ai_chaser_update]
+;           [Enemy Ptr]
+;           [Counter]
+
+; BC = abs(dy)
+; DE = abs(dx)
+; -----------------------    
+
+
+; --- Compare abs(dx) vs abs(dy) -----------------------------------------------------------------------
+    ld a, d             
     cp b
-    jr c, .dy_dominant
+    jr c, .dy_dominant  ; Which distance is longer dx or dy
     jr nz, .dx_dominant
-    ld a, e
+
+    ld a, e             ; When High is same compare Low
     cp c
     jr c, .dy_dominant
     
-    .dx_dominant:
-    call apply_move_x
+
+; --- Calc X Move --------------------------------------------------------------------------------------    
+    .dx_dominant:        
+
+    call apply_move_x   ; Move 1 step in X direction
     
+; --- Add Error Accumulator to Distance ---    
     ; Error += abs(dy) (low byte C)
-    ; Get Error Ptr
-    ; Stack: [Signed dx], [Signed dy], [Ret Addr], [Enemy Ptr]
-    ; Enemy Ptr is at SP+6
+    ; Get Error Accumulator byte from Enemy Ptr
+
+    ; HL Stack: [Signed dx]
+    ;           [Signed dy]
+    ;           [Ret ai_chaser_update]
+    ;           [Enemy Ptr]             <-- Enemy Ptr is at SP+6
+    ;           [Counter]
+    ; BC = abs(dy)
+    ; DE = abs(dx)
+
     ld hl, sp+6 
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     ld l, a
     ld bc, OFF_ENEMY_ERROR
     add hl, bc
-    ; HL = Error Ptr
+    ; --> HL = Error Ptr
     
-    ld a, [hl]
-    add c ; Add abs(dy)
-    ld [hl], a
+    ld a, [hl]          ; Load current Error Accumulator
+    add c               ; Add distance Low abs(dy) to it
+    ld [hl], a          ; Save it
     
-    ; if error >= abs(dx) (low byte E)
+    ; If (Low abs(dy))+Error >= Low abs(dx) 
     cp e
-    jr c, .ai_ret
+    jr c, .ai_ret       ; Done! clean up stack (we made only 1 step in X Direction at the beginning of .dx_dominant)
     
-    ; error -= abs(dx)
+    ; If (Low abs(dy))+Error < Low abs(dx)
     sub e
     ld [hl], a
-    call apply_move_y
-    jr .ai_ret
+    call apply_move_y   ; Do 1 additional step in Y Direction
+    jr .ai_ret          ; Don! clean up stack
 
+
+; --- Calc Y Move (Analog to X) ------------------------------------------------------------------------
     .dy_dominant:
     call apply_move_y
     
-    ; Error += abs(dx) (low byte E)
-    ; Get Error Ptr
     ld hl, sp+6
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     ld l, a
     ld bc, OFF_ENEMY_ERROR
@@ -359,141 +391,181 @@ ai_chaser_update:
     add e
     ld [hl], a
     
-    ; if error >= abs(dy) (low byte C)
     cp c
     jr c, .ai_ret
     
-    ; error -= abs(dy)
     sub c
     ld [hl], a
-    
-    ; Move X
     call apply_move_x
-    jr .ai_ret ; Fix: Jump added to prevent crash
+    jr .ai_ret
 
+
+; --- Cleanup Stack ------------------------------------------------------------------------------------    
 .ai_ret:
     pop hl ; Signed dx
     pop hl ; Signed dy
     ret
 
+
+; --- Apply X Movement ---------------------------------------------------------------------------------    
 apply_move_x:
-    ; Check signed dx (at SP+2)
-    ; Stack: [Ret], [Signed dx], [Signed dy], [Ret Addr (AI)], [Enemy Ptr]
-    ld hl, sp+2
-    ld a, [hl+] ; Low
-    ld h, [hl]  ; High
-    bit 7, h
-    jr nz, .move_left
+    ; Check out signed dx (at SP+2)
     
-    ; Move Right
+    ; HL Stack: [Ret apply_move_x]
+    ;           [Signed dx]
+    ;           [Signed dy]
+    ;           [Ret ai_chaser_update]
+    ;           [Enemy Ptr]
+    ;           [Counter]
+    ; BC = abs(dy)
+    ; DE = abs(dx)
+
+    ld hl, sp+2         ; Put signed dx into HL
+    ld a, [hli]         ; Low
+    ld h, [hl]          ; High
+    bit 7, h            ; Check sign (Bit 7)
+    jr nz, .move_left   ; If sign negative=1 -> move left, else we continue with right
+    
+; --- Move Right ---
     ; Get Enemy Ptr from stack (SP+8)
     ld hl, sp+8
-    ld a, [hl+]
-    ld h, [hl]
-    ld l, a
-    inc hl
-    inc hl ; Point to X
-    
-    ld a, [hl]
-    add 1
-    ld [hl+], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    ret
+    ld a, [hli]         
+    ld h, [hl]          ; Load High into H
+    ld l, a             ; Load Low into L
 
-.move_left:
-    ; Move Left
+    inc hl
+    inc hl              ; Point to X (because enemy data starts with Y)
+    
+    ld a, [hl]          ; Load X Low
+    add 1               ; Add 1 to X Low
+    ld [hli], a         ; Point to X High
+    ld a, [hl]          ; Load X High
+    adc 0               ; Add with carry if neccessary
+    ld [hl], a          ; Save
+    ret                 ; Done!
+
+; --- Move Left ---    
+    .move_left:
     ld hl, sp+8
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     ld l, a
+
     inc hl
-    inc hl ; Point to X
+    inc hl              ; Point to X (because enemy data starts with Y)
     
     ld a, [hl]
-    sub 1
+    sub 1               ; Sub 1 from X Low
     ld [hl+], a
     ld a, [hl]
-    sbc 0
+    sbc 0               ; Sub with carry if neccessary
     ld [hl], a
     ret
 
+
+; --- Apply Y Movement ---------------------------------------------------------------------------------    
 apply_move_y:
-    ; Check signed dy (at SP+4)
-    ; Stack: [Ret], [Signed dx], [Signed dy], [Ret Addr (AI)], [Enemy Ptr]
+    ; Check out signed dy (at SP+4)
+
+    ; HL Stack: [Ret apply_move_x]
+    ;           [Signed dx]
+    ;           [Signed dy]
+    ;           [Ret ai_chaser_update]
+    ;           [Enemy Ptr]
+    ;           [Counter]
+    ; BC = abs(dy)
+    ; DE = abs(dx)
+
     ld hl, sp+4
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     bit 7, h
     jr nz, .move_up
-    
-    ; Move Down
-    ld hl, sp+8 ; Enemy Ptr
-    ld a, [hl+]
+
+; --- Move Down ---    
+    ld hl, sp+8
+    ld a, [hli]
     ld h, [hl]
     ld l, a
-    ; Point to Y (offset 0)
-    
+    ; No pointer changes neccessary because EnemyData starts with YBytes
     ld a, [hl]
     add 1
-    ld [hl+], a
+    ld [hli], a
     ld a, [hl]
     adc 0
     ld [hl], a
     ret
 
-.move_up:
-    ; Move Up
+; --- Move up ---
+    .move_up:
     ld hl, sp+8
-    ld a, [hl+]
+    ld a, [hli]
     ld h, [hl]
     ld l, a
-    
+    ; No pointer changes neccessary because EnemyData starts with YBytes
     ld a, [hl]
     sub 1
-    ld [hl+], a
+    ld [hli], a
     ld a, [hl]
     sbc 0
     ld [hl], a
     ret
+
+
 
 
 ; =======================================================================================================
 init_enemy_sprites:
-; =======================================================================================================    
+    
     ; Initialize the visual attributes in OAM (Shadow OAM)
+
+    ;Sprite Hardware Structure:
+    ; Byte	Function	            Size	
+    ; 0	    Y-Position (Screen)	    1 Byte	
+    ; 1	    X-Position (Screen)	    1 Byte	
+    ; 2	    Tile ID             	1 Byte	
+    ; 3	    Attributes (Flags)	    1 Byte
+
+
     ; We do NOT set X/Y here, because those are calculated every frame in draw_enemies
+    ld hl, _OAMRAM
     ld de, wEnemyData
     ld b, ENEMY_COUNT
+
     .init_enemy_sprite:
-    inc hl              ; Skip OAM Byte 0 (Y)
-    inc hl              ; Skip OAM Byte 1 (X)
-    ld a, 0             
-    ld [hli], a         ; Set Tile Index (Byte 2)
-    ld [hli], a         ; Set Attributes (Byte 3)
+    inc hl              ; Skip Byte 0 (Y) --> IMPORTANT: Enemy position uses only 2 bytes in gameboy hardware (even if logical 16bit is used)
+    inc hl              ; Skip Byte 1 (X)   --> because OAM only cares about the position on screen, not in world
     
-; Calculate pointer to next enemy struct    
-    ld a, ENEMY_STRUCT_SIZE
-    add a, e            
-    ld e, a             
-    jr nc, .no_carry    
-    inc d               
+    xor a            
+    ld [hli], a         ; Set  Byte 2 (Tile Index)
+    ld [hli], a         ; Set  Byte 3 (Attributes)
+    
+
+; --- Boilerplate: (Future) Enemy Sprite Alternatives ---    
+    ; Calculate pointer to next enemy in enemy struct    
+    ; --> Goal: DE = DE + 12
+    ld a, ENEMY_STRUCT_SIZE ; A = 12 bytes = Size of 1 Enemy
+    add a, e                ; E = Low byte of wEnemyData pointer(an address, more specific: the END of this address --> where the data starts)
+    ld e, a                 ; So we add 12 bytes to EnemyData block (the size of 1 enemy)
+    jr nc, .no_carry        ; If no carry flag set, jump
+    inc d                   ; If carry flag set, increase High byte
     .no_carry:
+
+
+; --- Loop till all Enemys initialized ---        
     dec b
     jr nz, .init_enemy_sprite
     ret
 
 
-; -----------------------------------------------------------------
+
 ; Draw_enemies
 ; Converts World Coordinates (16-bit) to Screen Coordinates (8-bit)
 ; Also handles "Culling" (Hiding sprites that are off-screen) **Look up Wiki for more Info**
-; -----------------------------------------------------------------
 ; =======================================================================================================
 draw_enemies:
-; =======================================================================================================    
-    ld de, wEnemyData    ; Source: Logic Data
+
+    ld de, wEnemyData   ; Source: Logic Data
     ld hl, _OAMRAM + 4  ; Dest: Shadow OAM (Start at sprite #1, #0 is player)
     ld c, ENEMY_COUNT   
 
@@ -501,19 +573,39 @@ draw_enemies:
     push bc             ; Save Loop Counter
     push hl             ; Save OAM Pointer
 
-; --- Check Status in draw loop ---
-    push de
+
+; --- Check Enemy Status -------------------------------------------------------------------------------
     ld hl, OFF_ENEMY_STATUS
-    add hl, de          ; HL = Pointer to Status
-    ld a, [hl]
-    pop de              ; Restore DE (Enemy Pointer)
+    add hl, de           ; Point to byte 5 = status
+    ld a, [hl]           ; Load status
 
-    cp OFF_ENEMY_STATUS
-    jp z, .hide_force   ; If dead, force hide immediately!
+    cp ENEMY_STATUS_DEAD ; Compare A(Status) with ENEMY_STATUS_DEAD(1) 
+    jp z, .force_hiding  ; If Status=1 --> dead, hide enemy !
 
-;--- Y Calculation ---
 
-; Formula: ScreenY = (EnemyWorldY - CameraY) + HardwareOffsetScreenY = (EnemyWorldY - CameraY) + 16   
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    
+;--- Enemy Y-Draw Location -----------------------------------------------------------------------------
+
+    ; Formula: ScreenY = (EnemyWorldY - CameraY) + HardwareOffsetScreenY = (EnemyWorldY - CameraY) + 16   
     ld a, [de]          ; Load Enemy Y Low
     ld b, a
     inc de
@@ -521,7 +613,7 @@ draw_enemies:
     ld h, a
     inc de              ; DE points now on X Low (Byte 2)
 
-; Subtraction: EnemyY - CameraY
+    ; Subtraction: EnemyY - CameraY
     ld a, [wCameraY]    ; Cam Y Low
     ld l, a
     ld a, b
@@ -534,7 +626,7 @@ draw_enemies:
     sbc l               ; A = Diff High Byte
 
 
-; --- GHOSTING CHECK (Y) --- **Look up Wiki for more Info**
+    ; --- GHOSTING CHECK (Y) --- **Look up Wiki for more Info**
     ; If the enemy is truly on screen, the distance to the camera must be small (< 255).
     ; Therefore, the High Byte of the difference (A) MUST be 0.
     ; If A != 0, the enemy is screens away (or negative direction).
@@ -547,7 +639,7 @@ draw_enemies:
     ld b, a             ; B is now the candidate Screen Y
     
 
-; --- BOTTOM BOUNDARY CHECK ---
+    ; --- BOTTOM BOUNDARY CHECK ---
     ; Screen height is 144. +16 Offset = 160. 
     ; We allow a small buffer, but if > 176, it's off the bottom.
     ld a, b
@@ -555,7 +647,8 @@ draw_enemies:
     jr nc, .hide_y      ; if B >= 176 -> hide
 
 
-; --- X CALCULATION ---
+
+;--- Enemy Y-Draw Location -----------------------------------------------------------------------------
     ; Formula: ScreenX = (EnemyWorldX - CameraX) + HardwareOffset (8)
 
     ld a, [de]          ; Enemy X Low
@@ -617,7 +710,7 @@ draw_enemies:
 
 
 ; --- Pointer Alignment for dead enemies
-    .hide_force:
+    .force_hiding:
     ; DE points to Byte 0 (Y Low).
     ; but .hide expects DE to X High (Byte 3)
     inc de              

@@ -137,7 +137,6 @@ entry_point:
 
 ; --- Initialize OAM sprite attributes ---
     ; Sets tile IDs and flags, but NOT X/Y positions (those are dynamic)
-    ld hl, _OAMRAM
     call init_player_sprite
     call init_enemy_sprites
 
