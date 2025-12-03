@@ -7,22 +7,27 @@
 
 
 
-; === WRAM (Working RAM) - Bank 0 ===
+; WRAM (Working RAM) - Bank 0
 
 ; --- RESERVED FOR SHADOW OAM ---
 ; We use the constant _OAMRAM ($C000) from hardware.inc to set the start address.
 ; We reserve 160 bytes here so no other variables are placed in this range.
+; ======================================================================================================
 SECTION "ShadowOAM", WRAM0[_OAMRAM]
     ds 160              ; Skip 160 bytes (reserved for DMA transfer
 
 
-; === GENERAL VARIABLES ===
-; These will automatically be placed AFTER the 160 bytes reserved above (starting at $C0A0)
 
+; GENERAL VARIABLES
+; These will automatically be placed AFTER the 160 bytes reserved above (starting at $C0A0)
+; ======================================================================================================
 SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
+
+wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
+
 
 
 SECTION "Input Variables", WRAM0
@@ -31,15 +36,15 @@ wNewKeys: ds 1    ; Keys pressed THIS frame (not held)
 
     
 
-; === Enemy data ===
-
+; Enemy data
+; ======================================================================================================
 SECTION "Enemies", WRAM0[ENEMY_BASE]            ; Reserve memory block for all enemies
 wEnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
 
 
 
-; === Player data ===
-
+; Player data
+; ======================================================================================================
 DEF PLAYER_BASE EQU ENEMY_BASE + (ENEMY_COUNT * ENEMY_STRUCT_SIZE)
 
 SECTION "Player", WRAM0[PLAYER_BASE]
@@ -53,9 +58,10 @@ wCameraY: ds 2 ; 16-bit camera position (Top-Left corner of screen in World)
 wCameraX: ds 2
 
 SECTION "Animation", WRAM0  ; Assembler places this automatically after Camera
-wPlayerAnimTimer: ds 1        ; countdown to next frame
-wPlayerAnimFrame: ds 1        ; 0=Frame 1,  1=Frame 2
-wPlayerFacing: ds 1           ; Saves 0 (right) or $20 (left/X-Flip)    
+wPlayerAnimTimer: ds 1  ; countdown to next frame
+wPlayerAnimFrame: ds 1  ; 0=Frame 1,  1=Frame 2
+wPlayerFacing:    ds 1  ; Saves 0 (right) or $20 (left/X-Flip)    
+wTitleTimer:      ds 1  ; Timer for flashing prompt in title screen
 
 
 SECTION "Weapon", WRAM0

@@ -7,8 +7,8 @@ SECTION "EnemyCode", ROM0
 ; Init Enemy Gene Params
 ; Init Enemy Status
 ; -> wEnemyData Block: Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
-; ======================================================================================================
 init_enemies:
+; ======================================================================================================    
 
 ; --- PREPARE REGISTERS --------------------------------------------------------------------------------
 
@@ -169,11 +169,9 @@ init_enemies:
 
 
 
-;
-;
-;
-; =======================================================================================================
+
 update_enemies:
+; ======================================================================================================    
     ld hl, wEnemyData
     ld b, ENEMY_COUNT
 
@@ -222,9 +220,8 @@ update_enemies:
 ; AI TYPE 0: CHASER
 ; Moves straight towards the player using Bresenham
 ; Input: HL = Pointer to Enemy Struct (Start)
-; =======================================================================================================
 ai_chaser_update:
-
+; ======================================================================================================
     ; HL points to Enemydata Start (Y Low)
 
 ; --- Calc Signed Y Distance dy ---
@@ -514,9 +511,8 @@ apply_move_y:
 
 
 
-; =======================================================================================================
 init_enemy_sprites:
-    
+; ======================================================================================================    
     ; Initialize the visual attributes in OAM (Shadow OAM)
 
     ;Sprite Hardware Structure:
@@ -559,12 +555,10 @@ init_enemy_sprites:
 
 
 
-; Draw_enemies
 ; Converts World Coordinates (16-bit) to Screen Coordinates (8-bit)
 ; Also handles "Culling" (Hiding sprites that are off-screen) **Look up Wiki for more Info**
-; =======================================================================================================
 draw_enemies:
-
+; =======================================================================================================    
     ld de, wEnemyData   ; Source: Logic Data
     ld hl, _OAMRAM + 4  ; Dest: Shadow OAM (Start at sprite #1, #0 is player)
     ld c, ENEMY_COUNT   
@@ -761,13 +755,16 @@ draw_enemies:
 
     pop bc      ; Restore Loop Counter
     dec c       ; Next enemy
-    jp nz, .draw_loop
-    ret
+
+jp nz, .draw_loop
+
+ret
 
 
 
-; =======================================================================================================
+
 enemy_tile:
+; =======================================================================================================
     dw `00033000
     dw `00322300
     dw `03222230
