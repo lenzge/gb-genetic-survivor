@@ -138,13 +138,34 @@ init_enemies:
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
-    ; Gene 0: AI Type  
-    ; For now, force Type 0 (Chaser)
+; --- Gene 0: AI Type ---
+    call Random4 ; Random 0-15
     ld [de], a
     inc de
 
-    ; Gene 1: Speed             
-    call Random4 ; Random 0-15
+; --- Gene 1: Speed ---
+    ; 0 = Fast (Every frame)
+    ; 1 = Medium (Every 2nd frame)
+    ; 3 = Slow (Every 4th frame)
+    call Random4 
+    and 3           ; Limit to 0-3
+    cp 3
+    jr z, .speed_slow
+    cp 2
+    jr z, .speed_medium
+    
+    ; Speed Fast (0)
+    xor a
+    jr .store_speed
+
+.speed_medium:
+    ld a, 1
+    jr .store_speed
+
+.speed_slow:
+    ld a, 3
+
+.store_speed:
     ld [de], a
     inc de
     
@@ -210,10 +231,10 @@ update_enemies:
     pop hl                  ; Restore 3# Enemy Pointer
     
     ; --- Dispatcher ---
-    ; For now, we only have Type 0 (see init code above)
-    ; Later: Jump Table based on A
+    ; Only check the last bit for now (2 AI Types implemented)
+    and 1
     cp 0                    ; Compares a with 0, zFlag set when a=0
-    call z, ai_zigzag_update ;ai_chaser_update
+    call z, ai_chaser_update
 
     cp 1
     call z, ai_zigzag_update
@@ -239,6 +260,31 @@ update_enemies:
 ai_chaser_update:
 
     ; HL points to Enemydata Start (Y Low)
+
+; --- SPEED CHECK ------------------------------------------------
+    push hl             ; Save Enemy Pointer
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc
+    ld a, [hl]
+    inc a               ; Increment State
+    ld [hl], a          ; Store back
+    
+    ; --- SPEED CHECK ---
+    inc hl              ; Point to Gene Type
+    inc hl              ; Point to Gene Speed
+    ld b, [hl]          ; Load Speed Mask
+    
+    pop hl              ; Restore Enemy Pointer (Start)
+
+    push af             ; Save State
+    and b               ; State & SpeedMask
+    jr z, .do_update    ; If 0, proceed
+    
+    pop af              ; Restore State (cleanup stack)
+    ret                 ; Skip frame
+
+.do_update:
+    pop af              ; Restore State
 
 ; --- Calc Signed Y Distance dy ---
     ld a, [hli]
@@ -436,9 +482,21 @@ ai_zigzag_update:
     ld a, [hl]
     inc a               ; Increment State
     ld [hl], a          ; Store back
-    pop hl              ; Restore Enemy Pointer
+    
+    ; --- SPEED CHECK ---
+    inc hl              ; Point to Gene Type
+    inc hl              ; Point to Gene Speed
+    ld b, [hl]          ; Load Speed Mask
+    
+    pop hl              ; Restore Enemy Pointer (Start)
 
-    and 15               ; Check State -> Change movement every 4 frames
+    push af             ; Save State
+    and b               ; State & SpeedMask
+    jr nz, .skip_frame  ; If != 0, skip frame
+    
+    pop af              ; Restore State
+
+    and 15              ; Check State -> Change movement every 16 frames
     jr z, .calculate    ; If 0, calculate new path
 
 ; --- Move based on the last direction ------------------------------------------------
@@ -458,6 +516,10 @@ ai_zigzag_update:
     jr z, .simple_up
     cp DIR_DOWN
     jr z, .simple_down
+    ret
+
+.skip_frame:
+    pop af              ; Clean stack (State)
     ret
 
     .simple_right:
