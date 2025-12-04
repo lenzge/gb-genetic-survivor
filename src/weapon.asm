@@ -37,12 +37,19 @@ update_weapon:
     ld a, 1
     ld [wWeaponActive], a
     
-    ; Snapshot the player's current direction.
-    ; This ensures the swing is relative to where they looked when they started,
-    ; even if they turn around during the swing.
-    ld a, [wPlayerDir]
-    ld [wWeaponBaseDir], a
+
+    ; --- Aim in Player facing dircetion ---
+    ;ld a, [wPlayerDir]
+    ;ld [wWeaponBaseDir], a
     
+
+    ; --- Auto-Aim: Determine nearest Target Direction ---
+    ; Instead of using player facing direction, we calculate the 
+    ; direction towards the nearest enemy.
+    call GetNearestEnemyDir  ; Returns best direction in A
+    ld [wWeaponBaseDir], a   ; Set swing base direction
+
+
     xor a
     ld [wWeaponStep], a      ; Start at step 0 of the arc
     ld a, WEAPON_SWING_SPEED
@@ -610,4 +617,226 @@ scan_for_weapon_hit:
     jr nz, .search_loop
     
     xor a
+    ret
+
+
+
+
+
+
+
+; ==============================================================================
+; AUTO-AIM LOGIC
+; ==============================================================================
+
+; Returns: A = Direction (0-7) pointing to the nearest enemy
+; If no enemy is close or valid, returns current wPlayerDir
+GetNearestEnemyDir:
+    ; 1. Set default value (If no enemy is present, use facing direction)
+    ld a, [wPlayerDir]
+    ld [wTemp], a       ; We use wTemp to store the best direction found so far
+    
+    ld a, 255           ; Max possible distance (Init)
+    ld b, a             ; B stores the "shortest distance found" (Record)
+
+    ; 2. Loop through all enemies
+    ld hl, wEnemyData
+    ld c, ENEMY_COUNT   ; Loop counter
+
+.loop:
+    push bc             ; Save Loop Counter (C) and Record (B)
+    push hl             ; Save Pointer to current enemy start
+
+    ; --- Check Status: Is enemy dead? ---
+    ld de, OFF_ENEMY_STATUS
+    add hl, de
+    ld a, [hl]
+    cp ENEMY_STATUS_DEAD
+    jp z, .next_enemy   ; If dead, skip this enemy
+
+    ; --- Calculate Distance ---
+    pop hl              ; Restore Enemy Pointer (points to Y Low)
+    push hl             ; Push it back immediately for later use
+
+    ; Calc DY (PlayerY - EnemyY)
+    ld a, [hli]         ; Load Enemy Y Low
+    ld e, a
+    ld a, [hli]         ; Load Enemy Y High
+    ld d, a
+    
+    ld a, [wPlayerY]
+    sub e
+    ld e, a             ; E = Diff Low
+    ld a, [wPlayerY+1]  ; Player High
+    sbc d               ; A = Diff High (Sign/Overflow)
+
+    ; Optimization: If High Byte is not 0 or -1 ($FF), enemy is too far (>256px)
+    ; We only calculate precise distance if they are roughly on the same screen
+    ld d, a             ; D = Sign High Byte
+    
+    ; Convert to Absolute: Abs(DY) -> store in E
+    bit 7, d            ; Check if negative
+    jr z, .dy_pos
+    ld a, e
+    cpl
+    inc a
+    ld e, a             ; E = Abs(dy)
+    .dy_pos:
+
+    ; Calc DX (PlayerX - EnemyX)
+    ; HL is now pointing to Enemy X Low
+    ld a, [hli]
+    ld l, [hl]          ; L = Enemy X High
+    ld h, a             ; H = Enemy X Low (Swap registers to match subtraction logic)
+    
+    ld a, [wPlayerX]
+    sub h
+    ld l, a             ; L = Diff Low
+    ld a, [wPlayerX+1]  ; Player High
+    sbc 0               ; Simplified: Assuming 8-bit diff matters most for "closest"
+    
+    ; Convert to Absolute: Abs(DX) -> store in L
+    bit 7, a            ; Check Sign of result
+    jr z, .dx_pos
+    ld a, l
+    cpl
+    inc a
+    ld l, a             ; L = Abs(dx)
+    .dx_pos:
+
+    ; --- Manhattan Distance (Abs(dx) + Abs(dy)) ---
+    ; This is much faster than Pythagoras and good enough for gameplay
+    ld a, e             ; Abs(dy)
+    add l               ; + Abs(dx)
+    jr c, .next_enemy   ; If Overflow (> 255), enemy is too far
+
+    ; --- Check: Is this the closest one yet? ---
+    cp b                ; Compare Current Distance (A) with Record (B)
+    jr nc, .next_enemy  ; If A >= B, this enemy is further away -> skip
+
+    ; New Record found!
+    ld b, a             ; Update shortest distance record
+    
+    ; --- Calculate Direction for this specific enemy ---
+    ; We need to retrieve the pointer again to recalculate the angle
+    pop hl 
+    push hl
+    call CalcAngleToEnemy
+    ld [wTemp], a       ; Store the new best direction
+
+    .next_enemy:
+    pop hl              ; Restore pointer to current enemy
+    ld de, ENEMY_STRUCT_SIZE
+    add hl, de          ; Advance pointer to next enemy
+    
+    pop bc              ; Restore loop counter (C) and record (B)
+    dec c
+    jp nz, .loop
+
+    ; End of loop: Load the best direction found
+    ld a, [wTemp]
+    ret
+
+
+; Helper: Calculates Direction (0-7) from Player to Enemy (at HL)
+; Input: HL = Pointer to Enemy Data (Y Low)
+; Output: A = Direction Constant
+CalcAngleToEnemy:
+    ; Reload raw signed differences
+    ; 1. DY (Enemy - Player)
+    ld a, [hli]         ; Enemy Y Low
+    ld e, a
+    inc hl              ; Skip Y High
+    ld a, [wPlayerY]    
+    ld c, a             ; Player Y Low
+    ld a, e             
+    sub c               ; Result = EnemyY - PlayerY
+    ld e, a             ; E = Signed DY
+    
+    ; 2. DX (Enemy - Player)
+    ld a, [hli]         ; Enemy X Low
+    ld c, a
+    ld a, [wPlayerX]
+    ld d, a
+    ld a, c
+    sub d               ; Result = EnemyX - PlayerX
+    ld c, a             ; C = Signed DX
+    
+    ; --- Angle Determination (8-Way Logic) ---
+    ; E = dy, C = dx
+    
+    ; Get Absolute values for comparison
+    ld a, e
+    bit 7, a
+    jr z, .abs_y_done
+    cpl
+    inc a
+    .abs_y_done:
+    ld d, a             ; D = |dy|
+    
+    ld a, c
+    bit 7, a
+    jr z, .abs_x_done
+    cpl
+    inc a
+    .abs_x_done:
+    ld h, a             ; H = |dx|
+
+    ; Compare |dx| vs |dy| * 2 to determine if the angle is shallow
+    ; D = |y|, H = |x|
+    
+    ; Is it mainly vertical? (|y| > 2*|x|)
+    ld a, h
+    add a               ; |x| * 2
+    cp d
+    jr c, .vertical     ; If |x|*2 < |y| -> Vertical
+
+    ; Is it mainly horizontal? (|x| > 2*|y|)
+    ld a, d
+    add a               ; |y| * 2
+    cp h
+    jr c, .horizontal   ; If |y|*2 < |x| -> Horizontal
+
+    ; Otherwise it is Diagonal
+    jr .diagonal
+
+.vertical:
+    bit 7, e            ; Check sign of dy
+    jr nz, .up          ; Negative = Up
+    ld a, DIR_DOWN
+    ret
+    .up:
+    ld a, DIR_UP
+    ret
+
+.horizontal:
+    bit 7, c            ; Check sign of dx
+    jr nz, .left        ; Negative = Left
+    ld a, DIR_RIGHT
+    ret
+    .left:
+    ld a, DIR_LEFT
+    ret
+
+.diagonal:
+    ; Combine signs
+    bit 7, e            ; dy negative (North)
+    jr nz, .diag_north
+    
+    ; South-Something
+    bit 7, c            ; dx negative (West)
+    jr nz, .dl
+    ld a, DIR_RIGHT_DOWN
+    ret
+    .dl:
+    ld a, DIR_LEFT_DOWN
+    ret
+
+    .diag_north:
+    bit 7, c            ; dx negative (West)
+    jr nz, .ul
+    ld a, DIR_RIGHT_UP
+    ret
+    .ul:
+    ld a, DIR_LEFT_UP
     ret
