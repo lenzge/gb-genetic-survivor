@@ -1,46 +1,56 @@
 
+; --- DISCLAIMER ---
 
-; === WRAM (Working RAM) - Bank 0 ===
+; ds 1 = reserve 1 byte 
+; db 1 = in WRAM0 -> reserve 1 byte | in ROM0 -> write this value 1 exactly here
+; --> Better use ds
+
+
+
+; WRAM (Working RAM) - Bank 0
 
 ; --- RESERVED FOR SHADOW OAM ---
 ; We use the constant _OAMRAM ($C000) from hardware.inc to set the start address.
 ; We reserve 160 bytes here so no other variables are placed in this range.
+; ======================================================================================================
 SECTION "ShadowOAM", WRAM0[_OAMRAM]
     ds 160              ; Skip 160 bytes (reserved for DMA transfer
 
 
-; === GENERAL VARIABLES ===
-; These will automatically be placed AFTER the 160 bytes reserved above (starting at $C0A0)
 
+; GENERAL VARIABLES
+; These will automatically be placed AFTER the 160 bytes reserved above (starting at $C0A0)
+; ======================================================================================================
 SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
 
+wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
+
+
 
 SECTION "Input Variables", WRAM0
-wCurKeys: db    ; Keys currently held down        
-wNewKeys: db    ; Keys pressed THIS frame (not held)
+wCurKeys: ds 1    ; Keys currently held down        
+wNewKeys: ds 1    ; Keys pressed THIS frame (not held)
 
     
 
-; === Enemy data ===
-
-DEF ENEMY_BASE EQU $C100
-
-SECTION "Enemies", WRAM0[ENEMY_BASE]    ; Reserve memory block for all enemies
-EnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
+; Enemy data
+; ======================================================================================================
+SECTION "Enemies", WRAM0[ENEMY_BASE]            ; Reserve memory block for all enemies
+wEnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
 
 
 
-; === Player data ===
-
+; Player data
+; ======================================================================================================
 DEF PLAYER_BASE EQU ENEMY_BASE + (ENEMY_COUNT * ENEMY_STRUCT_SIZE)
 
 SECTION "Player", WRAM0[PLAYER_BASE]
 wPlayerY: ds 2      ; 16-bit world position Y (Low Byte, High Byte)
 wPlayerX: ds 2      ; 16-bit world position X
-wPlayerDir: db      ; 0=Right, 1=RightUp, 2=Up, 3=LeftUp, 4=Left, 5=LeftDown, 6=Down, 7=RightDown
+wPlayerDir: ds 1    ; 0=Right, 1=RightUp, 2=Up, 3=LeftUp, 4=Left, 5=LeftDown, 6=Down, 7=RightDown
 
 
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
@@ -48,13 +58,19 @@ wCameraY: ds 2 ; 16-bit camera position (Top-Left corner of screen in World)
 wCameraX: ds 2
 
 SECTION "Animation", WRAM0  ; Assembler places this automatically after Camera
-wPlayerAnimTimer: db        ; countdown to next frame
-wPlayerAnimFrame: db        ; 0=Frame 1,  1=Frame 2
-wPlayerFacing: db           ; Saves 0 (right) or $20 (left/X-Flip)    
+wPlayerAnimTimer: ds 1  ; countdown to next frame
+wPlayerAnimFrame: ds 1  ; 0=Frame 1,  1=Frame 2
+wPlayerFacing:    ds 1  ; Saves 0 (right) or $20 (left/X-Flip)    
+wTitleTimer:      ds 1  ; Timer for flashing prompt in title screen
 
 
 SECTION "Weapon", WRAM0
-wWeaponCooldown:    db  ; Timer until next attack possible
-wWeaponActive:      db  ; 0 = Idle, 1 = Attacking
-wWeaponFrame:       db  ; Current frame of the swing animation
-wWeaponRange:       db  ; Reach of sword in 2 pixel steps 
+wWeaponCooldown:    ds 1      ; Timer until next attack possible
+wWeaponActive:      ds 1      ; 0 = Idle, 1 = Attacking
+wWeaponRange:       ds 1      ; Reach of sword in 2 pixel steps (Existing variable)
+
+; Swing Logic
+wWeaponTimer:       ds 1      ; Timer for the current animation step
+wWeaponStep:        ds 1      ; Current step index in the arc (0 to WEAPON_ARC_STEPS)
+wWeaponBaseDir:     ds 1      ; Snapshot: Which way was player facing when attack started?
+wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword this frame
