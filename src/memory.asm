@@ -74,3 +74,5 @@ wWeaponTimer:       ds 1      ; Timer for the current animation step
 wWeaponStep:        ds 1      ; Current step index in the arc (0 to WEAPON_ARC_STEPS)
 wWeaponBaseDir:     ds 1      ; Snapshot: Which way was player facing when attack started?
 wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword this frame
+  
+wWeaponWidth:       ds 1      ; 0 = Normal, 1 = +Half, 2 = +Full, etc.

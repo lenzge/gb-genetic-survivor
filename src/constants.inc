@@ -74,6 +74,24 @@ DEF WEAPON_SWING_SPEED  EQU 5   ; Frames per rotational step (Higher = Slower sw
 DEF WEAPON_REPEAT_DELAY EQU 5   ; Frames to wait before auto-attacking again
 
 
+DEF WEAPON_WAVE_SPEED    EQU 1   ; Step width in pixel
+DEF WEAPON_WAVE_DELAY    EQU 3   ; 0 = fast (each frame), 1 = half (every 2# frame)
+DEF WEAPON_WAVE_MAX_DIST EQU 15  ; Reach
+
+; WIP
+DEF WEAPON_LVL_90       EQU 0   ;
+DEF WEAPON_LVL_180      EQU 1   ; 
+DEF WEAPON_LVL_360      EQU 2   ;
+
+
+; Weapon Width Levels (Number of extra sprite pairs)
+DEF WEAPON_WIDTH_1      EQU 0   ; 1 Center
+DEF WEAPON_WIDTH_2      EQU 1   ; Center + 1 pair at 4px (Half)
+DEF WEAPON_WIDTH_3      EQU 2   ; Center + 1 pair at 4px + 1 pair at 8px (Full)
+DEF WEAPON_WIDTH_4      EQU 3   ; ... + 12px
+DEF WEAPON_WIDTH_5      EQU 4   ; ... + 16px
+
+
 
 ; Game States
 ; ======================================================================================================
