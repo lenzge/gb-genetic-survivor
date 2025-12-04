@@ -11,22 +11,22 @@ DEF ENEMY_COUNT        EQU 8    ; Number of enemies
 DEF OFF_ENEMY_Y        EQU 0 ; Word (2 Bytes)
 DEF OFF_ENEMY_X        EQU 2 ; Word (2 Bytes)
 DEF OFF_ENEMY_ERROR    EQU 4 ; Byte - Bresenham Error Accumulator
-DEF OFF_ENEMY_STATUS   EQU 5 ; Byte - 0=Active, 1=Dead                      --> (TODO: better create dedicated ENEMY_STATE_DEAD=1, ENEMY_STATE_ACTIVE=0)
-DEF OFF_ENEMY_STATE    EQU 6 ; Byte - Internal State Timer (not inherited)
+DEF OFF_ENEMY_LAST_MOVE EQU 5 ; Byte - Last Move Direction 0=Right, 2=Up, 4=Left, 6=Down
+DEF OFF_ENEMY_STATUS   EQU 6 ; Byte - 0=Active, 1=Dead                      --> (TODO: better create dedicated ENEMY_STATE_DEAD=1, ENEMY_STATE_ACTIVE=0)
+DEF OFF_ENEMY_STATE    EQU 7 ; Byte - Internal State Timer (not inherited)
 
 DEF ENEMY_STATUS_ACTIVE EQU 0
 DEF ENEMY_STATUS_DEAD   EQU 1
 
 ; --- Genes (Mutable Parameters) ---
-DEF OFF_ENEMY_GENE_TYPE  EQU 7 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
-DEF OFF_ENEMY_GENE_SPEED EQU 8 ; Byte - Movement Speed / Frequency
-DEF OFF_ENEMY_GENE_A     EQU 9 ; Byte - Context Param A (e.g. Aggro Range)
-DEF OFF_ENEMY_GENE_B     EQU 10 ; Byte - Context Param B (e.g. Orbit Radius)
-DEF OFF_ENEMY_GENE_C     EQU 11 ; Byte - Context Param C (e.g. ZigZag Width)
+DEF OFF_ENEMY_GENE_TYPE  EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_ENEMY_GENE_SPEED EQU 9 ; Byte - Movement Speed / Frequency
+DEF OFF_ENEMY_GENE_A     EQU 10 ; Byte - Context Param A (e.g. Aggro Range)
+DEF OFF_ENEMY_GENE_B     EQU 11 ; Byte - Context Param B (e.g. Orbit Radius)
+DEF OFF_ENEMY_GENE_C     EQU 12 ; Byte - Context Param C (e.g. ZigZag Width)
 ; More genes can be added later
 
-DEF ENEMY_STRUCT_SIZE  EQU 12 ; Total bytes per enemy in WRAM
-
+DEF ENEMY_STRUCT_SIZE  EQU 13 ; Total bytes per enemy in WRAM
 
 ; === Player data constants ===
 

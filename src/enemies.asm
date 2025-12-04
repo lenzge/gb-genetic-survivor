@@ -112,43 +112,53 @@ init_enemies:
 
     xor a
 
-    ld [de], a  ; Init Error Accumulator    (Offset 4)
+    ld [de], a  ; Init Error Accumulator
     inc de
 
+; --- INIT ENEMY LAST MOVE -----------------------------------------------------------------------
+
+    ; Store last move direction for Orbiter AI
+    ; 0=Right, 2=Up, 4=Left, 6=Down
+    ; Init to 0 (Right)
+
+    xor a
+
+    ld [de], a  ; Init Last Move Direction
+    inc de
 
 ; --- INIT ENEMY STATUS --------------------------------------------------------------------------------
 
-    ld [de], a  ; Init Status -> 0 = Active (Offset 5) 
+    ld [de], a  ; Init Status -> 0 = Active 
     inc de
 
 
 ; --- INIT STATE TIMER ---------------------------------------------------------------------------------    
-    ld [de], a  ; Init State Timer          (Offset 6)
+    ld [de], a  ; Init State Timer
     inc de
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
-    ; Gene 0: AI Type                       (Offset 7)
+    ; Gene 0: AI Type  
     ; For now, force Type 0 (Chaser)
     ld [de], a
     inc de
 
-    ; Gene 1: Speed                         (Offset 8)
+    ; Gene 1: Speed             
     call Random4 ; Random 0-15
     ld [de], a
     inc de
     
-    ; Gene 2: Param A                       (Offset 9)
+    ; Gene 2: Param A                  
     call Random8
     ld [de], a
     inc de
     
-    ; Gene 3: Param B                       (Offset 10)
+    ; Gene 3: Param B                   
     call Random8
     ld [de], a
     inc de
     
-    ; Gene 4: Param C                       (Offset 11)
+    ; Gene 4: Param C            
     call Random8
     ld [de], a
     inc de
@@ -203,7 +213,10 @@ update_enemies:
     ; For now, we only have Type 0 (see init code above)
     ; Later: Jump Table based on A
     cp 0                    ; Compares a with 0, zFlag set when a=0
-    call z, ai_chaser_update
+    call z, ai_zigzag_update ;ai_chaser_update
+
+    cp 1
+    call z, ai_zigzag_update
 
 
     .next_enemy:
@@ -407,6 +420,311 @@ ai_chaser_update:
     ret
 
 
+; AI TYPE 1: ZIGZAG
+; Moves towards the player in a zigzag pattern
+; Input: HL = Pointer to Enemy Struct (Start)
+; =======================================================================================================
+ai_zigzag_update:
+
+    ; HL points to Enemydata Start (Y Low)
+
+; --- New Calculation only every 4 Frames ------------------------------------------------
+
+    push hl             ; Save Enemy Pointer
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc
+    ld a, [hl]
+    inc a               ; Increment State
+    ld [hl], a          ; Store back
+    pop hl              ; Restore Enemy Pointer
+
+    and 15               ; Check State -> Change movement every 4 frames
+    jr z, .calculate    ; If 0, calculate new path
+
+; --- Move based on the last direction ------------------------------------------------
+    .only_move:
+    ; HL = Enemy Pointer
+    push hl             ; Save Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, [hl]
+    pop hl              ; Restore Enemy Pointer
+
+    cp DIR_RIGHT
+    jr z, .simple_right
+    cp DIR_LEFT
+    jr z, .simple_left
+    cp DIR_UP
+    jr z, .simple_up
+    cp DIR_DOWN
+    jr z, .simple_down
+    ret
+
+    .simple_right:
+    inc hl
+    inc hl ; Point to X
+    ld a, [hl]
+    add 1
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+    .simple_left:
+    inc hl
+    inc hl ; Point to X
+    ld a, [hl]
+    sub 1
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    ret
+
+    .simple_down:
+    ; Y is at HL
+    ld a, [hl]
+    add 1
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+    .simple_up:
+    ; Y is at HL
+    ld a, [hl]
+    sub 1
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    ret
+    
+
+; --- Calculation of new path ------------------------------------------------
+    .calculate:
+; --- Calc Signed Y Distance dy ---
+    ld a, [hli]
+    ld e, a             ; Enemy Y Low
+    ld a, [hli] 
+    ld d, a             ; Enemy Y High 
+    ; --> ; DE = EnemyY
+    
+    ld a, [wPlayerY]    ; PlayerY Low
+    sub e               ; (PlayerY Low) - (EnemyY Low)
+    ld l, a              
+    ld a, [wPlayerY+1]  ; PlayerY High
+    sbc d               ; (PlayerY High) - (EnemyY High)
+    ld h, a
+    ; --> HL = signed dy
+    
+
+    push hl ; Save [Signed dy] on stack (mit Vorzeichen)
+    
+
+; --- Calc Absolute Y Distance abs(dy) ---
+    bit 7, h        ; Check if sign in HighByte is negativ(1) or positiv(0) (Bit 7 is the sign )
+    jr z, .dy_pos   ; if positiv then jump
+    
+    ld a, l         ; 2-Complement -> turn sign
+    cpl
+    inc a
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+
+    .dy_pos:
+    ld b, h
+    ld c, l
+    ; --> BC = abs(dy)
+    
+
+; --- Get Enemy Pointer again ---
+    ; HL Stack: [Signed dy]             Last push in ai_chaser_update
+    ;           [Ret ai_chaser_update]  Is pushed automatic when call ai_chaser_update
+    ;           [Enemy Ptr]             1# Enemy Ptr push in .loop (see above)
+    ;           [Counter]               1# Counter push in .loop
+
+    ; We need [Enemy Ptr] which is at SP+4
+    ld hl, sp+4 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ; --> HL = Enemy Pointer
+
+    inc hl
+    inc hl ; Point to EnemyX
+    
+
+; --- Calc Signed X-Distance dx (analog to Y)---
+    ld a, [hli] 
+    ld e, a
+    ld a, [hli]
+    ld d, a
+    
+    ld a, [wPlayerX]
+    sub e
+    ld l, a
+    ld a, [wPlayerX+1]
+    sbc d
+    ld h, a
+    
+    push hl
+    
+    bit 7, h
+    jr z, .dx_pos
+    ld a, l
+    cpl
+    inc a
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+    .dx_pos:
+    ld d, h
+    ld e, l
+    ; --> DE = abs(dx)
+    
+
+; -----------------------
+; HL Stack: [Signed dx]
+;           [Signed dy]
+;           [Ret ai_chaser_update]
+;           [Enemy Ptr]
+;           [Counter]
+
+; BC = abs(dy)
+; DE = abs(dx)
+; -----------------------    
+
+
+; --- Compare abs(dx) vs abs(dy) -----------------------------------------------------------------------
+    
+    ; --- Check ZigZag (Change walking direction every x frames) ---
+    push bc             ; Save abs(dy)
+    ld hl, sp+8         ; Get Enemy Ptr (SP+6 + 2 for push bc)
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc
+    ld a, [hl]
+    pop bc              ; Restore abs(dy)
+
+    and 32              ; Check Bit 5 (Change preference every ~32 frames / 0.5s)
+    jr nz, .zigzag_compare
+
+    ; --- Normal Compare ---
+    ld a, d             
+    cp b
+    jr c, .dy_dominant  ; Which distance is longer dx or dy
+    jr nz, .dx_dominant
+
+    ld a, e             ; When High is same compare Low
+    cp c
+    jr c, .dy_dominant
+    jr .dx_dominant
+
+    ; --- ZigZag Compare (Inverted Preference) ---
+    .zigzag_compare:
+    ld a, d
+    cp b
+    jr c, .dx_dominant  ; If dx < dy, normally Y, but ZigZag -> X
+    jr nz, .dy_dominant ; If dx > dy, normally X, but ZigZag -> Y
+    
+    ld a, e
+    cp c
+    jr c, .dx_dominant
+    jr .dy_dominant
+    
+
+; --- Calc X Move --------------------------------------------------------------------------------------    
+    .dx_dominant:
+    call apply_move_x   ; Move 1 step in X direction
+
+    ; --- Check for Overflow (High Byte of dx) ---
+    ld a, d             ; Check High Byte of dx
+    or a
+    jr nz, .ai_ret      ; If dx > 255, skip error accum (slope is too shallow for 8-bit accum)
+    
+; --- Add Error Accumulator to Distance ---    
+    ; Error += abs(dy) (low byte C)
+    ; Get Error Accumulator byte from Enemy Ptr
+
+    ; HL Stack: [Signed dx]
+    ;           [Signed dy]
+    ;           [Ret ai_chaser_update]
+    ;           [Enemy Ptr]             <-- Enemy Ptr is at SP+6
+    ;           [Counter]
+    ; BC = abs(dy)
+    ; DE = abs(dx)
+    
+    .calc_error_x:
+    ld hl, sp+6 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ld bc, OFF_ENEMY_ERROR
+    add hl, bc
+    ; --> HL = Error Ptr
+    
+    ld a, [hl]          ; Load current Error Accumulator
+    add c               ; Add distance Low abs(dy) to it
+    ld [hl], a          ; Save it
+    
+    ; If (Low abs(dy))+Error >= Low abs(dx) 
+    cp e
+    jr c, .ai_ret       ; Done! clean up stack (we made only 1 step in X Direction at the beginning of .dx_dominant)
+    
+    ; If (Low abs(dy))+Error < Low abs(dx)
+    sub e
+    ld [hl], a
+    call apply_move_y   ; Do 1 additional step in Y Direction
+    jr .ai_ret          ; Done! clean up stack
+
+
+; --- Calc Y Move (Analog to X) ------------------------------------------------------------------------
+    .dy_dominant:
+    call apply_move_y
+    
+    .calc_error_y:
+    ; --- Check for Overflow (High Byte of dy) ---
+    ld a, b             ; Check High Byte of dy
+    or a
+    jr nz, .ai_ret      ; If dy > 255, skip error accum
+
+    ld hl, sp+6
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ld bc, OFF_ENEMY_ERROR
+    add hl, bc
+    
+    ld a, [hl]
+    add e
+    ld [hl], a
+    
+    cp c
+    jr c, .ai_ret
+    
+    sub c
+    ld [hl], a
+    call apply_move_x
+    jr .ai_ret
+
+
+; --- Cleanup Stack ------------------------------------------------------------------------------------    
+.ai_ret:
+    pop hl ; Signed dx
+    pop hl ; Signed dy
+    ret
+
+
 ; --- Apply X Movement ---------------------------------------------------------------------------------    
 apply_move_x:
     ; Check out signed dx (at SP+2)
@@ -427,6 +745,7 @@ apply_move_x:
     jr nz, .move_left   ; If sign negative=1 -> move left, else we continue with right
     
 ; --- Move Right ---
+    .move_right:
     ; Get Enemy Ptr from stack (SP+8)
     ld hl, sp+8
     ld a, [hli]         
@@ -442,6 +761,17 @@ apply_move_x:
     ld a, [hl]          ; Load X High
     adc 0               ; Add with carry if neccessary
     ld [hl], a          ; Save
+
+    ; --- Add last move dircetion ---
+    ld hl, sp+8 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ; HL = Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, DIR_RIGHT             ; Right = 0
+    ld [hl], a
     ret                 ; Done!
 
 ; --- Move Left ---    
@@ -459,6 +789,17 @@ apply_move_x:
     ld [hl+], a
     ld a, [hl]
     sbc 0               ; Sub with carry if neccessary
+    ld [hl], a
+
+    ; --- Add last move dircetion ---
+    ld hl, sp+8 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ; HL = Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, DIR_LEFT             ; Left = 4
     ld [hl], a
     ret
 
@@ -482,8 +823,9 @@ apply_move_y:
     bit 7, h
     jr nz, .move_up
 
-; --- Move Down ---    
-    ld hl, sp+8
+; --- Move Down ---  
+    .move_down:
+    ld hl, sp+8 
     ld a, [hli]
     ld h, [hl]
     ld l, a
@@ -493,6 +835,16 @@ apply_move_y:
     ld [hli], a
     ld a, [hl]
     adc 0
+    ld [hl], a
+    ; --- Add last move dircetion ---
+    ld hl, sp+8 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ; HL = Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, DIR_DOWN             ; Down = 6
     ld [hl], a
     ret
 
@@ -508,6 +860,16 @@ apply_move_y:
     ld [hli], a
     ld a, [hl]
     sbc 0
+    ld [hl], a
+    ; --- Add last move dircetion ---
+    ld hl, sp+8 
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ; HL = Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, DIR_UP             ; Up = 2
     ld [hl], a
     ret
 
