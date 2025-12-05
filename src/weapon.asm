@@ -1,35 +1,34 @@
+
+
 SECTION "WeaponCode", ROM0
 
-; ----------------------------------------------------------------
-; Initialize Weapon
-; ----------------------------------------------------------------
+
 init_weapon:
+; ======================================================================================================    
     xor a
     ld [wWeaponCooldown], a
     ld [wWeaponActive], a
     ld [wWeaponStep], a      
     ld [wWeaponTimer], a
     
-    ld a, WEAPON_LVL_90                 
-    ld [wWeaponRange], a    
+    ld a, WEAPON_SPREAD_90                 
+    ld [wWeaponSpread], a    
 
-    ; Weapon Width (Thickness)
-    ; 0 = Level 1 (1 Center)
-    ; 1 = Level 2 (1 Center + 1 Left + 1 Right)
-    ; 2 = Level 3 (1 Center + 2 Left + 2 Right)
-    ld a, WEAPON_WIDTH_1    ; Width of weapon bar
+    ld a, WEAPON_WIDTH_1    
     ld [wWeaponWidth], a
     ret
 
 
-; ----------------------------------------------------------------
-; Update Weapon
-; ----------------------------------------------------------------
+
 update_weapon:
+; ======================================================================================================    
+    
+    ; --- Check Weapon ---------------------------------------------------------------------------------
     ld a, [wWeaponActive]
     and a
     jr nz, .update_wave_logic
 
+    ; --- Weapon Cooldown Loop ---
     ld a, [wWeaponCooldown]
     or a
     jr z, .start_attack
@@ -37,36 +36,43 @@ update_weapon:
     ld [wWeaponCooldown], a
     ret
 
+    ; --- Activate Weapon ---
     .start_attack:
     ld a, 1
-    ld [wWeaponActive], a
+    ld [wWeaponActive], a       ; Activate weapon
     
-    call GetNearestEnemyDir  
-    ld [wWeaponBaseDir], a   
+    ; --- Attack Config ---
+    call GetNearestEnemyDir    ; Config: Auto-Aim
+    ; ld a, [wPlayerDir]          ; Config: Attack in facing direction
+    ld [wWeaponBaseDir], a      ; Set attack direction
     
-    ld a, 8
+    ld a, 8                     ; Weapon start distance offset
     ld [wWeaponStep], a      
     ret
 
 
-.update_wave_logic:
-    ld a, [wWeaponTimer]
-    and a
-    jr z, .move_step        
+    ; --- Update Wave ----------------------------------------------------------------------------------     
+    .update_wave_logic:
 
-    dec a                   
+    ; --- Animation Speed Logic ---
+    ld a, [wWeaponTimer]    ; This dictates how fast the wave moves visually
+    and a
+    jr z, .move_step        ; If 0, move
+
+    dec a                   ; Else, decrement Timer   
     ld [wWeaponTimer], a
     ret                     
 
     .move_step:
-    ld a, WEAPON_WAVE_DELAY
+    ld a, WEAPON_ANIM_DELAY ; Reset the Animation Timer
     ld [wWeaponTimer], a
 
-    ld a, [wWeaponStep]
+
+    ld a, [wWeaponStep]     ; Move wave forward
     add WEAPON_WAVE_SPEED    
     ld [wWeaponStep], a
     
-    cp WEAPON_WAVE_MAX_DIST 
+    cp WEAPON_WAVE_MAX_DIST ; Check if Reached Max Distance
     jr nc, .end_attack       
     
     ret
@@ -74,7 +80,9 @@ update_weapon:
     .end_attack:
     xor a
     ld [wWeaponActive], a
-    ld a, WEAPON_REPEAT_DELAY 
+
+    
+    ld a, WEAPON_COOLDOWN   ; Set the separate Cooldown Timer ("Reload time")
     ld [wWeaponCooldown], a
     ret
 
@@ -85,24 +93,24 @@ update_weapon:
 draw_weapon:
     ld a, [wWeaponActive]
     and a
-    ret z
+    jr z, .hide_weapon       ; Hide weapon if not active
 
     ld a, [wWeaponBaseDir]
     ld b, a                  
     
-    ld a, [wWeaponRange]     
+    ld a, [wWeaponSpread]     
     ld c, a                  
     
     ; Start OAM writing at Sprite #20
     ld hl, _OAMRAM + (20 * 4) 
 
-    ; --- WAVE 1 ---
+    ; --- WAVE 1 (Center) ---
     ld a, b                  
     call draw_single_wave
     
     ; --- WAVE 2 ---
     ld a, c
-    cp WEAPON_LVL_180        
+    cp WEAPON_SPREAD_180        
     jr c, .done
     
     ld a, b
@@ -112,7 +120,7 @@ draw_weapon:
 
     ; --- WAVE 3 & 4 ---
     ld a, c
-    cp WEAPON_LVL_360        
+    cp WEAPON_SPREAD_360        
     jr c, .done
     
     ld a, b
@@ -127,6 +135,22 @@ draw_weapon:
 
     .done:
     ret
+
+; --- HIDE LOGIC ---
+    ; Delete OAM Slots of weapon
+    .hide_weapon:
+    ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
+    ld b, 20                  ; Delete 20 sprites (safety buffer)
+    xor a
+    .clear_loop:
+    ld [hli], a               ; Y = 0 (hidden)
+    inc hl                    ; Skip X
+    inc hl                    ; Skip Tile
+    inc hl                    ; Skip Attr
+    dec b
+    jr nz, .clear_loop
+    ret
+
 
 
 ; ----------------------------------------------------------------
@@ -190,20 +214,20 @@ draw_single_wave:
     ld a, [hl]  ; Attr
     ld e, a
     
-    ; 3. Draw Center
+    ; 3. Draw Center (Always Full Tile)
     pop hl      ; Restore OAM Pointer
     call WriteSpriteToOAM
     ; HL is now updated (Next Sprite)
 
-    ; 4. Draw Wings (Width)
+    ; 4. Draw Wings (Dynamic Tiles & Growth)
     ld a, [wWeaponWidth]
     and a
     jp z, .done_drawing ; If width 0, done
     
     ; --- PREPARE STACK FOR LOOP ---
-    push de ; [SP+6] Global Tile/Attr
-    push bc ; [SP+4] Global Center Y/X
-    push hl ; [SP+2] Global OAM Pointer (Updated)
+    push de ; Global Base Tile/Attr
+    push bc ; Global Center Y/X
+    push hl ; Global OAM Pointer (Updated)
     
     ; Calc Perp Vector
     ld a, [wTemp] 
@@ -217,90 +241,164 @@ draw_single_wave:
     ld a, [hl]
     ld c, a ; C = Perp X
     
-    push bc ; [SP+0] Global Perp Y/X
+    push bc ; Global Perp Y/X
     
     ld a, [wWeaponWidth]
-    ld d, a ; D = Loop Counter
+    ld d, a ; D = Loop Counter (Max Width Level)
     
     .width_loop:
-        ; Offset = D * 4
-        ld a, d
-        add a
-        add a
-        ld e, a ; E = Offset
+        ; ---------------------------------------------------------
+        ; 1. CALCULATE OFFSET & CLAMPING
+        ; ---------------------------------------------------------
         
-        ; Save Loop state and Perp
-        push de 
-        push bc
+        ld e, d     ; E = Target Offset (1px spacing)
+        
+        ; Limit Calculation (Dynamic Growth)
+        push bc     ; Save Perp (Stack Depth: +2)
+        ld a, [wWeaponStep]
+        sub 8
+        jr c, .force_clamp_zero
+        
+        ld b, a     ; B = Limit
+        
+        ld a, e
+        cp b
+        jr c, .offset_ok
+        
+        ld a, b     ; Clamp
+        ld e, a
+        and a
+        jr z, .skip_wing_draw ; Hidden
+        
+        jr .offset_ok
+
+        .force_clamp_zero:
+        xor a
+        ld e, a
+        jr .skip_wing_draw
+
+        .offset_ok:
+        pop bc      ; Restore Perp
+        
+        ; ---------------------------------------------------------
+        ; 2. TILE SELECTION (MORPHING)
+        ; ---------------------------------------------------------
+        push de     ; Save Loop/Offset
+        push bc     ; Save Perp
+        
+        ; Determine Tile Modifier based on distance E
+        ld a, e     ; Get Offset
+        cp 3
+        jr c, .use_small
+        cp 6
+        jr c, .use_medium
+        
+        ; .use_full:
+        xor a       ; Modifier 0
+        jr .set_tile
+        
+        .use_medium:
+        ld a, 3     ; Modifier 3
+        jr .set_tile
+        
+        .use_small:
+        ld a, 6     ; Modifier 6
+        
+        .set_tile:
+        ld b, a     ; B = Tile Modifier
+        
+        ; Load Base Tile from Stack (Global Tile at SP+10)
+        ld hl, sp+10 
+        inc hl       ; Point to High Byte (Tile ID)
+        ld a, [hl]   ; Load Base Tile
+        add b        ; Add Modifier
+        ld d, a      ; D = New Tile ID
+        
+        dec hl       ; Point to Low Byte (Attr)
+        ld a, [hl]   
+        ld e, a      ; E = Attr
+        
+        ; ---------------------------------------------------------
+        ; 3. DRAW WINGS
+        ; ---------------------------------------------------------
+        
+        ; Restore Offset E from stack (SP+2)
+        ld hl, sp+2 
+        ld a, [hl]
+        push de     ; Save Tile/Attr for Wing 2!
+        ld e, a     ; E = Offset
+        
         
         ; --- WING 1 (Positive) ---
-        ; Y = CenterY + (PerpY * Offset)
-        ld hl, sp+1 ; Iteration Perp Y
+        ld hl, sp+3 ; Perp Y (Inside saved BC at SP+2)
         ld a, [hl]  
         call ApplyFactorE
-        ld b, a     ; Offset Y part
+        ld b, a     ; Offset Y
         
-        ld hl, sp+9 ; Global Center Y
+        ld hl, sp+11 ; Global Center Y
         ld a, [hl]
         add b
         ld b, a     ; Final Y
         
-        ; X = CenterX + (PerpX * Offset)
-        ld hl, sp+0 ; Iteration Perp X
+        ld hl, sp+2 ; Perp X (C)
         ld a, [hl]  
         call ApplyFactorE
-        ld c, a     ; Offset X part
+        ld c, a     ; Offset X
         
-        ld hl, sp+8 ; Global Center X
+        ld hl, sp+10 ; Global Center X
         ld a, [hl]
         add c
         ld c, a     ; Final X
         
-        ; Write OAM
+        pop de      ; Recover Tile/Attr
+        push de     ; Save again
         call WriteWingSprite_Helper
 
         ; --- WING 2 (Negative) ---
         
-        ; FIX: Restore E (Offset) from Stack before calculating Wing 2!
-        ; Stack layout here: [BC (Perp)] [DE (Offset/Loop)]
-        ; SP points to C. SP+1=B. SP+2=E. SP+3=D.
-        ld hl, sp+2
+        ; Restore Offset E
+        ld hl, sp+4 ; Offset DE is at +4 now
         ld a, [hl]
-        ld e, a      ; E ist jetzt wieder korrekt (z.B. 4, 8, ...)
-
-        ; Y = CenterY - (PerpY * Offset)
-        ld hl, sp+1
-        ld a, [hl]  ; Perp Y
+        ld e, a     
+        
+        ; Restore Perp
+        ld hl, sp+3 ; Perp Y (B) is at +3
+        ld a, [hl]  
         cpl
-        inc a       ; Negate
+        inc a       
         call ApplyFactorE
         ld b, a
         
-        ld hl, sp+9 ; Center Y
+        ld hl, sp+11 ; Center Y
         ld a, [hl]
         add b
-        ld b, a     ; Final Y
+        ld b, a     
 
-        ; X = CenterX - (PerpX * Offset)
-        ld hl, sp+0 ; Perp X
-        ld a, [hl]  ; <--- FIX: Correctly load X-Perp from stack
+        ld hl, sp+2 ; Perp X (C)
+        ld a, [hl]  
         cpl
-        inc a       ; Negate
+        inc a       
         call ApplyFactorE
         ld c, a
         
-        ld hl, sp+8 ; Center X
+        ld hl, sp+10 ; Center X
         ld a, [hl]
         add c
-        ld c, a     ; Final X
+        ld c, a     
         
-        ; Write OAM
+        pop de ; Restore Tile/Attr into D/E
         call WriteWingSprite_Helper
         
-        ; Restore Loop Vars
-        pop bc
-        pop de
+        ; Restore Loop Stack
+        pop bc ; Pop Perp
+        pop de ; Pop Loop/Offset
         
+        jr .next_iter
+
+        .skip_wing_draw:
+        pop bc ; Restore Perp
+        
+        .next_iter:
         dec d
         jp nz, .width_loop
 
@@ -319,38 +417,22 @@ draw_single_wave:
 ; HELPER FUNCTIONS (GLOBAL)
 ; ----------------------------------------------------------------
 
-; NOTE: Changed to global label (no leading dot) to avoid linker errors
 WriteWingSprite_Helper:
-    ; Input: B=Y, C=X
-    ; Helper uses Stack to find Global OAM and Global Tile
+    push hl 
     
-    push hl ; Save HL temp (2 bytes)
-    
-    ; 1. Get OAM Ptr (from Global OAM at SP+10)
     ld hl, sp+10
     ld a, [hli]
     ld h, [hl]
     ld l, a     ; HL = OAM Ptr
     
-    ; Check Overflow
     ld a, l
     cp 160
     jr nc, .skip_write
     
-    ; Write Y, X
     ld a, b
     ld [hli], a
     ld a, c
     ld [hli], a
-    
-    ; 2. Get Tile/Attr (from Global Tile at SP+14)
-    push hl     ; Save updated OAM for a second
-    ld hl, sp+16 ; 14 + 2(pushed OAM inside here) = 16
-    ld a, [hli] ; Attr (E) - Stack is Little Endian [SP]=E, [SP+1]=D
-    ld e, a     
-    ld a, [hl]  ; Tile (D)
-    ld d, a
-    pop hl      ; Restore OAM
     
     ld a, d
     ld [hli], a
@@ -358,7 +440,6 @@ WriteWingSprite_Helper:
     ld [hli], a
     
     .skip_write:
-    ; Save updated OAM ptr back to stack (at SP+10)
     ld d, h
     ld e, l
     ld hl, sp+10
@@ -366,7 +447,7 @@ WriteWingSprite_Helper:
     ld [hli], a
     ld [hl], d
     
-    pop hl ; Restore temp
+    pop hl 
     ret
 
 
@@ -442,15 +523,20 @@ WavePerpTable:
     db  0,  1   ; 6 Down -> Right
     db -1,  1   ; 7 RightDown -> TopRight
 
+; -------------------------------------------------------------
+; WAVE STYLE TABLE (FIXED ORIENTATION)
+; -------------------------------------------------------------
 WaveStyleTable:
-    db  7,              0                        ; 0
-    db  9,              0                        ; 1
-    db  8,              0                        ; 2
-    db  9,              OAMF_XFLIP               ; 3
-    db  7,              0                        ; 4
-    db  9,              0                        ; 5
-    db  8,              0                        ; 6
-    db  9,              OAMF_XFLIP               ; 7
+    ; ID 7 = Horizontal (-), ID 8 = Vertical (|), ID 9 = Diag (\)
+    
+    db  8,              0                        ; 0 Right -> Use VERTICAL (8)
+    db  9,              0                        ; 1 RightUp
+    db  7,              0                        ; 2 Up    -> Use HORIZONTAL (7)
+    db  9,              OAMF_XFLIP               ; 3 LeftUp
+    db  8,              0                        ; 4 Left  -> Use VERTICAL (8)
+    db  9,              0                        ; 5 LeftDown
+    db  7,              0                        ; 6 Down  -> Use HORIZONTAL (7)
+    db  9,              OAMF_XFLIP               ; 7 RightDown
 
 
 ; ================================================================
@@ -540,13 +626,11 @@ scan_for_weapon_hit:
     dec hl              
 
     cp 7 
-    jr z, .check_dist
-    cp 8 
-    jr z, .check_dist
-    cp 9 
-    jr z, .check_dist
+    jr c, .next_candidate
+    cp 16
+    jr nc, .next_candidate
     
-    jr .next_candidate
+    jr .check_dist
 
     .check_dist:
     ld a, [hli]       
@@ -765,7 +849,22 @@ CalcAngleToEnemy:
     ret
 
 
+; ==============================================================================
+; TILE DATA (1 PIXEL WIDTH)
+; ==============================================================================
+
 weapon_tiles_start:
+    ; --- TILE 7: Horizontal FULL (1px wide) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000 ; Center Row
+    dw `11111111 ; The Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 8: Vertical FULL (1px wide) ---
     dw `00010000
     dw `00010000
     dw `00010000
@@ -775,30 +874,74 @@ weapon_tiles_start:
     dw `00010000
     dw `00010000
 
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `11111111 
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    dw `00000000
+    ; --- TILE 9: Diagonal FULL (1px wide) ---
+    dw `10000000
     dw `01000000
     dw `00100000
     dw `00010000
     dw `00001000
     dw `00000100
     dw `00000010
-    dw `00000000
+    dw `00000001
     
+    ; --- TILE 10: Horizontal MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000 
+    dw `00111100 ; Shorter Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 11: Vertical MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Shorter height
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 12: Diagonal MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00100000
+    dw `00010000
+    dw `00001000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 13: Horizontal SMALL (Base+6) ---
     dw `00000000
     dw `00000000
     dw `00000000
     dw `00000000
+    dw `00011000 ; Tiny Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 14: Vertical SMALL (Base+6) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Tiny Line
+    dw `00010000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 15: Diagonal SMALL (Base+6) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Tiny Dot
     dw `00000000
     dw `00000000
     dw `00000000
     dw `00000000
+
 weapon_tiles_end:

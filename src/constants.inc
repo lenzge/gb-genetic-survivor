@@ -70,26 +70,31 @@ DEF WEAPON_ARC_STEPS    EQU  3  ;   8     5    3
 DEF WEAPON_START_OFFSET EQU -1  ;  -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
-DEF WEAPON_SWING_SPEED  EQU 5   ; Frames per rotational step (Higher = Slower swing)
-DEF WEAPON_REPEAT_DELAY EQU 5   ; Frames to wait before auto-attacking again
+;DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)
+;DEF WEAPON_REPEAT_DELAY EQU 2   ; Frames to wait before auto-attacking again
 
 
-DEF WEAPON_WAVE_SPEED    EQU 1   ; Step width in pixel
-DEF WEAPON_WAVE_DELAY    EQU 3   ; 0 = fast (each frame), 1 = half (every 2# frame)
-DEF WEAPON_WAVE_MAX_DIST EQU 15  ; Reach
+; Keep these static
+DEF WEAPON_WAVE_SPEED    EQU 1   ; Wave Animation Step width in pixel
+DEF WEAPON_ANIM_DELAY    EQU 0   ; ANIMATION SPEED: Frames to wait between steps (Higher = Slower Wave)
 
-; WIP
-DEF WEAPON_LVL_90       EQU 0   ;
-DEF WEAPON_LVL_180      EQU 1   ; 
-DEF WEAPON_LVL_360      EQU 2   ;
+; Incremement with upgrade
+DEF WEAPON_COOLDOWN      EQU 25  ; Attack Speed (Frames to wait AFTER attack finishes (Higher = Slower fire rate))
+DEF WEAPON_WAVE_MAX_DIST EQU 20  ; Attack Reach
+
+
+; Weapon direction spread
+DEF WEAPON_SPREAD_90       EQU 0    ; 1 direction       TODO: change angle that 2 and 4 directions stick together
+DEF WEAPON_SPREAD_180      EQU 1    ; 2 directions
+DEF WEAPON_SPREAD_360      EQU 2    ; 4 directions
 
 
 ; Weapon Width Levels (Number of extra sprite pairs)
 DEF WEAPON_WIDTH_1      EQU 0   ; 1 Center
 DEF WEAPON_WIDTH_2      EQU 1   ; Center + 1 pair at 4px (Half)
 DEF WEAPON_WIDTH_3      EQU 2   ; Center + 1 pair at 4px + 1 pair at 8px (Full)
-DEF WEAPON_WIDTH_4      EQU 3   ; ... + 12px
-DEF WEAPON_WIDTH_5      EQU 4   ; ... + 16px
+DEF WEAPON_WIDTH_4      EQU 5   ; ... + 12px
+DEF WEAPON_WIDTH_5      EQU 10   ; ... + 16px
 
 
 
