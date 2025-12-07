@@ -126,13 +126,23 @@ init_enemies:
     ld [de], a  ; Init Last Move Direction
     inc de
 
-; --- INIT ENEMY STATUS --------------------------------------------------------------------------------
+; --- INIT ENEMY HP (Current & Max) --------------------------------------------------------------------
 
-    ld [de], a  ; Init Status -> 0 = Active 
+    ; Generate Random Max HP (32..255)
+    call Random8        ; 0..255
+    cp 32
+    jr nc, .hp_min_check
+    ld a, 32            ; Minimum 32
+    .hp_min_check:
+    
+    ld [de], a          ; Store as Current HP (Offset 6)
     inc de
+    
+    ld c, a             ; Save Max HP in C for later
 
 
 ; --- INIT STATE TIMER ---------------------------------------------------------------------------------    
+    xor a
     ld [de], a  ; Init State Timer
     inc de
 
@@ -169,17 +179,27 @@ init_enemies:
     ld [de], a
     inc de
     
-    ; Gene 2: Param A                  
+    ; --- Gene 2: Max HP ---
+    ld a, c             ; Restore Max HP from C
+    ld [de], a          ; Store as Max HP (Offset 10)
+    inc de
+    
+    ; Gene 3: Damage (Param B)                   
     call Random8
     ld [de], a
     inc de
     
-    ; Gene 3: Param B                   
+    ; Gene 4: Param A (Offset 12)            
     call Random8
     ld [de], a
     inc de
-    
-    ; Gene 4: Param C            
+
+    ; Gene 5: Param B (Offset 13)
+    call Random8
+    ld [de], a
+    inc de
+
+    ; Gene 6: Param C (Offset 14)
     call Random8
     ld [de], a
     inc de
@@ -211,14 +231,14 @@ update_enemies:
     push hl                 ; Push 1# Enemy Pointer
 
 
-; --- Check Status (Offset 5) ---
+; --- Check HP (Offset 6) ---
     push hl                 ; Push 2# Enemy Pointer
-    ld bc, OFF_ENEMY_STATUS
+    ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
     ld a, [hl]
     pop hl                  ; Restore 2# Enemy Pointer
     or a
-    jr nz, .next_enemy      ; If Status != 0, skip further params
+    jr z, .next_enemy       ; If HP == 0 (Dead), skip update
 
 
 ; --- Get AI Type (Offset 7) ---
@@ -992,13 +1012,13 @@ draw_enemies:
     push hl             ; Save OAM Pointer
 
 
-; --- Check Enemy Status -------------------------------------------------------------------------------
-    ld hl, OFF_ENEMY_STATUS
-    add hl, de              ; Point to byte 5 = status
-    ld a, [hl]              ; Load status
+; --- Check Enemy HP -------------------------------------------------------------------------------
+    ld hl, OFF_ENEMY_CURRENT_HP
+    add hl, de              ; Point to byte 6 = HP
+    ld a, [hl]              ; Load HP
 
-    cp ENEMY_STATUS_DEAD    ; Compare A(Status) with ENEMY_STATUS_DEAD(1) 
-    jp z, .hide_dead_enemy  ; If Status=1 --> dead, hide enemy !
+    or a                    ; Check if 0
+    jp z, .hide_dead_enemy  ; If HP=0 --> dead, hide enemy !
                          
                             ; If alive, go on
 
