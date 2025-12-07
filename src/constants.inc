@@ -1,7 +1,8 @@
 
 
-; === Enemy data constants ===
 
+; Enemy data constants
+; ======================================================================================================
 DEF ENEMY_BASE EQU $C100        ; Reserve memory block for all enemies
 
 DEF ENEMY_COUNT        EQU 8    ; Number of enemies
@@ -28,8 +29,9 @@ DEF OFF_ENEMY_GENE_C     EQU 12 ; Byte - Context Param C (e.g. ZigZag Width)
 
 DEF ENEMY_STRUCT_SIZE  EQU 13 ; Total bytes per enemy in WRAM
 
-; === Player data constants ===
 
+; Player data constants
+; ======================================================================================================
 DEF PLAYER_STRUCT_SIZE EQU 3    ; Structure: Y, X, Status (can be expanded later)
 
 DEF VISUAL_CENTER_X    EQU 80   ; Logical Center of screen X (160 / 2)
@@ -51,8 +53,9 @@ DEF DIR_DOWN        EQU 6
 DEF DIR_RIGHT_DOWN  EQU 7
 
 
-; === Weapon constants ===
 
+; Weapon constants
+; ======================================================================================================
 ; Weapon Tile IDs
 DEF WEAPON_TILE_H_BLADE  EQU 7  ; Horizontal blade
 DEF WEAPON_TILE_V_BLADE  EQU 8  ; Vertical blade
@@ -67,5 +70,21 @@ DEF WEAPON_ARC_STEPS    EQU  3  ;   8     5    3
 DEF WEAPON_START_OFFSET EQU -1  ;  -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
-DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)
+DEF WEAPON_SWING_SPEED  EQU 5   ; Frames per rotational step (Higher = Slower swing)
 DEF WEAPON_REPEAT_DELAY EQU 5   ; Frames to wait before auto-attacking again
+
+
+
+; Game States
+; ======================================================================================================
+DEF STATE_TITLE_SCREEN   EQU 0
+DEF STATE_GAMEPLAY       EQU 1
+
+DEF STATE_UPGRADE_SCREEN EQU 2  ; TODO: implement
+DEF STATE_CREDITS_SCREEN EQU 3  ; TODO: implement
+
+
+
+; Title Screen
+; ======================================================================================================
+DEF TITLE_BLINK_SPEED EQU 45   ; higher = slower
