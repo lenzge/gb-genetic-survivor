@@ -179,12 +179,12 @@ init_enemies:
     ld [de], a
     inc de
     
-    ; --- Gene 2: Max HP ---
+; --- Gene 2: Max HP ---
     ld a, c             ; Restore Max HP from C
     ld [de], a          ; Store as Max HP (Offset 10)
     inc de
     
-    ; Gene 3: Damage (Param B)                   
+; --- Gene 3: Damage  ---                  
     call Random8
     ld [de], a
     inc de
