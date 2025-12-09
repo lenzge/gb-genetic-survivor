@@ -5,7 +5,9 @@
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C100        ; Reserve memory block for all enemies
 
-DEF ENEMY_COUNT             EQU 8    ; Number of enemies
+DEF ENEMY_COUNT             EQU 20    ; Number of enemies
+
+DEF ENEMY_RESPAWN_DELAY     EQU 120 ; Frames to wait before respawn (60 = 1 sec)
 
 ; --- Enemy Struct Layout ---
 ; Total Size: 15 Bytes -> using Offsets for readability
@@ -40,8 +42,10 @@ DEF VISUAL_CENTER_Y    EQU 72   ; Logical Center of screen Y (144 / 2)
 DEF PLAYER_RENDER_X       EQU 84   ; Hardware Center of screen X --> 80 - 4(Center) + 8 (Hardware Offset)
 DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Center) + 16 (Hardware Offset)
 
-DEF PLAYER_MOVE_SPEED       EQU 2    ; Pixels per frame movement speed
+DEF PLAYER_MOVE_SPEED       EQU 1    ; Pixels per frame movement speed
 DEF PLAYER_MOVE_ANIM_SPEED  EQU 10   ; Animation speed (higher = slower)
+
+DEF PLAYER_DAMAGE   EQU 30
 
 DEF DIR_RIGHT       EQU 0
 DEF DIR_RIGHT_UP    EQU 1
@@ -51,7 +55,6 @@ DEF DIR_LEFT        EQU 4
 DEF DIR_LEFT_DOWN   EQU 5
 DEF DIR_DOWN        EQU 6
 DEF DIR_RIGHT_DOWN  EQU 7
-
 
 
 ; Weapon constants

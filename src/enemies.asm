@@ -1,5 +1,3 @@
-
-
 SECTION "EnemyCode", ROM0
 
 
@@ -19,6 +17,26 @@ init_enemies:
     .init_loop:
     push bc             ; Save loop counter                 
 
+    call SpawnSingleEnemy ; Call the reusable spawn function
+                          ; Note: This function advances DE by ENEMY_STRUCT_SIZE
+
+; --- DECREMENT INIT LOOP ------------------------------------------------------------------------------
+
+    ; till all enemies are initialized    
+
+    pop bc  ; Restore loop counter           
+    dec b   ; Decrement enemy counter
+
+    jp nz, .init_loop 
+    ret
+
+
+
+; Spawns (or Respawns) a single enemy at the memory location DE
+; Input: DE = Pointer to Enemy Struct Start
+; Returns: DE = Pointer to NEXT Enemy Struct (Start + ENEMY_STRUCT_SIZE)
+SpawnSingleEnemy:
+; ======================================================================================================
 
 ; --- INIT Y-POSITION-----------------------------------------------------------------------------------
 
@@ -148,6 +166,8 @@ init_enemies:
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
+    ; TODO: Later a specialized mutation function will inject genes here
+
 ; --- Gene 0: AI Type ---
     call Random4 ; Random 0-15
     ld [de], a
@@ -204,19 +224,7 @@ init_enemies:
     ld [de], a
     inc de
 
-
-; --- DECREMENT INIT LOOP ------------------------------------------------------------------------------
-
-    ; till all enemies are initialized    
-
-    pop bc  ; Restore loop counter           
-    dec b   ; Decrement enemy counter
-
-    jp nz, .init_loop 
     ret
-
-; Now wEnemyData(DE) block looks like this --> Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
-
 
 
 
@@ -236,9 +244,11 @@ update_enemies:
     ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
     ld a, [hl]
-    pop hl                  ; Restore 2# Enemy Pointer
+    
     or a
-    jr z, .next_enemy       ; If HP == 0 (Dead), skip update
+    jr z, .handle_dead_enemy ; If HP == 0 (Dead), go to respawn logic
+    
+    pop hl                  ; Restore 2# Enemy Pointer (Logic expects stack clean)
 
 
 ; --- Get AI Type (Offset 7) ---
@@ -249,17 +259,50 @@ update_enemies:
     pop hl                  ; Restore 3# Enemy Pointer
     
     ; --- Dispatcher ---
-    ; Only check the last bit for now (2 AI Types implemented)
     and 1
-    cp 0                    ; Compares a with 0, zFlag set when a=0
+    cp 0                    
     call z, ai_chaser_update
 
     cp 1
     call z, ai_zigzag_update
 
+    jr .next_enemy_iteration
 
-    .next_enemy:
-    pop hl                  ; Restore any Enemy Pointer
+
+    ; --- RESPAWN LOGIC ---
+    .handle_dead_enemy:
+    ; Stack: [2# Enemy Ptr] [1# Enemy Ptr] [Loop Counter]
+    
+    ; HL points to HP (Offset 6)
+    inc hl                  ; Point to State/Timer (Offset 7)
+    
+    ld a, [hl]              ; Load Timer
+    dec a                   ; Decrement
+    ld [hl], a              ; Save Timer
+    
+    jr nz, .stay_dead       ; If not 0, wait
+    
+    ; --- TIME TO RESPAWN ---
+    ; Stack: [2#] [1#] [BC]
+    pop hl                  ; Pop 2# -> HL = Enemy Pointer Start
+    
+    ; Note: We do NOT push HL back. 
+    ; We have a copy [1#] still on the stack, which .next_enemy_iteration will use.
+    
+    ld d, h
+    ld e, l                 ; DE = Enemy Pointer
+    
+    call SpawnSingleEnemy   ; Respawns enemy
+    
+    jr .next_enemy_iteration
+    
+    .stay_dead:
+    pop hl                  ; Restore 2# (Clean stack)
+    
+    .next_enemy_iteration:
+    
+    ; --- Common Loop End ---
+    pop hl                  ; Restore 1# Enemy Pointer (Start)
     ld bc, ENEMY_STRUCT_SIZE
     add hl, bc              ; Advance to next enemy
     
@@ -267,7 +310,6 @@ update_enemies:
     dec b
     jp nz, .loop
     ret
-
 
 
 

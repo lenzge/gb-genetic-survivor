@@ -600,7 +600,7 @@ check_visual_collision:
     add hl, bc
     
     ld a, [hl]          ; Load Current HP
-    sub 1               ; TODO: Use PLAYER_DAMAGE constant here
+    sub PLAYER_DAMAGE
     jr nc, .no_underflow
     xor a               ; If Carry (Underflow), set to 0 (Saturation)
     
@@ -613,9 +613,20 @@ check_visual_collision:
     or a                ; Check if 0
     jr nz, .next_enemy  ; Wenn HP > 0, weiterleben
 
-    ; 3. Wenn HP == 0 -> Sprite sofort verstecken (im OAM)
+
+    ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a
-    ld [de], a          
+    ld [de], a          ; Hide from OAM
+
+    ; --- Init Respawn Timer ---
+    ; HL points to wEnemyData Start here (because of the pop hl above)
+    push hl             ; Save HL (Start) needed for loop
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc          ; Go to Offset 7
+    ld a, ENEMY_RESPAWN_DELAY
+    ld [hl], a          ; Set timer
+    pop hl              ; Restore HL (Start)
+
 
     .next_enemy:
     ld bc, ENEMY_STRUCT_SIZE
