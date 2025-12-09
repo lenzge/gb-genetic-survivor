@@ -706,11 +706,11 @@ GetNearestEnemyDir:
     push bc             
     push hl             
 
-    ld de, OFF_ENEMY_STATUS
+    ld de, OFF_ENEMY_CURRENT_HP  
     add hl, de
-    ld a, [hl]
-    cp ENEMY_STATUS_DEAD
-    jp z, .next_enemy   
+    ld a, [hl]                   
+    or a                         
+    jp z, .next_enemy
 
     pop hl              
     push hl             
