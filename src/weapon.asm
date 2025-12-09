@@ -565,6 +565,17 @@ check_visual_collision:
     or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
+    ; --- NEW: Check Invincibility (iFrame) ---
+    push hl
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc
+    ld a, [hl]
+    pop hl
+
+    or a                ; Check if Timer > 0
+    jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
+
+    ; --- 2. Check OAM Overlap ---
     ld a, [de]          
     and a
     jp z, .next_enemy   
@@ -604,13 +615,22 @@ check_visual_collision:
     
     .no_underflow:
     ld [hl], a          ; Store new HP
-    
     pop hl
 
-    ; 2. Check Death
-    or a                ; Check if 0
-    jr nz, .next_enemy  ; Wenn HP > 0, weiterleben
+    ; --- NEW: Set Invincibility Timer ---
+    ; If enemy is still alive, give him iFrames so the wave doesn't hit him 60x per second
+    or a                ; Check if HP == 0
+    jr z, .is_dead
+    
+    push hl
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc
+    ld a, ENEMY_HIT_FRAMES  ; 10 Frames
+    ld [hl], a
+    pop hl
+    jr .next_enemy      ; Weiter zum nächsten Gegner
 
+    .is_dead:
 
     ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a

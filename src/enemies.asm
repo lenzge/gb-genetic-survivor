@@ -195,6 +195,7 @@ SpawnSingleEnemy:
     
 ; --- Gene 3: Damage  ---                  
     call Random8
+    and 31              ; Keep only lower 5 Bits (0-31 damage)
     ld [de], a
     inc de
     
@@ -213,12 +214,16 @@ SpawnSingleEnemy:
     ld [de], a
     inc de
 
-    ; --- RECYCLED: Sub-Pixel Storage -> Now WAIT TIMER ---
-    ; We reuse Byte 15/16 as a countdown timer for speed
+    ; --- Init Invincibility Timer (Offset 15) ---
+    ; NEW: Used for visual blinking and ignoring damage
     xor a
-    ld [de], a  ; OFF_ENEMY_SUB_Y (Now unused/Spare)
+    ld [de], a  ; OFF_ENEMY_INV_TIMER set to 0
     inc de
-    ld [de], a  ; OFF_ENEMY_SUB_X (Now: Movement Wait Timer)
+
+    ; --- Init Move Timer (Offset 16) ---
+    ; Used to throttle movement speed
+    xor a
+    ld [de], a  ; OFF_ENEMY_MOVE_TIMER set to 0
     inc de
 
     ret
@@ -235,6 +240,17 @@ update_enemies:
     push bc                 ; Save Loop Counter
     push hl                 ; Push 1# Enemy Pointer
 
+    ; --- NEW: Update Invincibility Timer (Offset 15) ---
+    ; If the timer > 0, decrement it by 1
+    push hl                 
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc              ; Point to InvTimer
+    ld a, [hl]
+    and a                   ; Check if 0
+    jr z, .skip_inv_dec
+    dec [hl]                ; Decrement Timer
+    .skip_inv_dec:
+    pop hl
 
 ; --- Check HP (Offset 6) ---
     push hl                 ; Push 2# Enemy Pointer
@@ -1052,6 +1068,16 @@ draw_enemies:
                          
                             ; If alive, go on
 
+; --- NEW: BLINK LOGIC (Hit Flash) -----------------------------------------------------------------
+    ; Check if Invincibility Timer is active and blink
+    push hl                 
+    ld hl, OFF_ENEMY_INV_TIMER
+    add hl, de              ; DE = Current Enemy Struct
+    ld a, [hl]
+    pop hl
+
+    and %00000100           ; Check Bit 2 (Toggles every 4 frames)
+    jp nz, .hide_dead_enemy ; If bit set, temporarily hide sprite (Flicker effect)
 
 
 ;--- Enemy Y-Draw Location -----------------------------------------------------------------------------

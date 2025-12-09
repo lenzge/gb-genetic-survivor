@@ -56,6 +56,15 @@ init_gameplay_state:
     ; --- Init Game logic ---
     ; Sets random positions in the 16-bit world
     call init_enemies
+
+    ; --- Init Player Stats ---
+    ld a, PLAYER_START_HP
+    ld [wPlayerHP], a
+    ld [wPlayerMaxHP], a
+    
+    xor a
+    ld [wPlayerInvTimer], a ; Set Timer 0 
+
     call init_weapon
     
 
@@ -114,6 +123,7 @@ update_gameplay_state:
     ; We calculate everything for the NEXT frame
     ; DO NOT access VRAM (Video RAM) or OAM hardware registers here
     call update_player
+    call check_player_collision
     call update_weapon
     call update_enemies   
     call update_camera_variables ; Calculate where the camera is looking (World coordinates) (not yet send to LCD)

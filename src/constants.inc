@@ -22,7 +22,9 @@ DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Context Param A (e.g. Aggro Range)
 DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
 
-                                   ; Byte 15 is padding (CPUs dislike odd Addresses)
+DEF OFF_ENEMY_INV_TIMER     EQU 15     ; Byte - If > 0 enemy is invicible and blinks
+    DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
+
 DEF OFF_ENEMY_MOVE_TIMER    EQU 16 ; Byte - Movement Wait Timer (Runtime)
 
 DEF ENEMY_STRUCT_SIZE       EQU 17 ; Total bytes per enemy in WRAM
@@ -45,6 +47,10 @@ DEF PLAYER_MOVE_DELAY     EQU 0
 DEF PLAYER_MOVE_ANIM_SPEED EQU 10  ; Animation speed (higher = slower)
 
 DEF PLAYER_DAMAGE   EQU 30
+
+DEF PLAYER_START_HP     EQU 100
+DEF PLAYER_HITBOX_SIZE  EQU 5   ; Pixel distance for collision (1/2 width + buffer)
+DEF PLAYER_INV_TIME     EQU 60   ; 60 Frames = 1 second invincibility after hit
 
 ; Directions
 DEF DIR_RIGHT       EQU 0

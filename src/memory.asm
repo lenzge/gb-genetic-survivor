@@ -54,6 +54,11 @@ wPlayerDir: ds 1    ; 0=Right, 1=RightUp, 2=Up, 3=LeftUp, 4=Left, 5=LeftDown, 6=
 ; --- Player Timer (Replaces Sub-Pixels) ---
 wPlayerMoveTimer: ds 1 ; Countdown until next move (0 = move now)
 
+; --- Player Health & Status ---
+wPlayerHP:       ds 1      ; Health
+wPlayerMaxHP:    ds 1      ; Max HP
+wPlayerInvTimer: ds 1      ; If > 0, player has iFrame(invincibility)
+
 
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
 wCameraY: ds 2 ; 16-bit camera position (Top-Left corner of screen in World)

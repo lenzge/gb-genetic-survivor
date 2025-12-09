@@ -7,6 +7,24 @@ init_title_screen:
 ; ======================================================================================================
     call stop_lcd_safe  ; For safe VRAM access
 
+    ; --- NEW: Reset Camera Position ---
+    ; Fixes the issue where the "Press Start" text is off-screen because
+    ; the camera values from gameplay were still active.
+    xor a
+    ld [rSCX], a        ; Reset Scroll X
+    ld [rSCY], a        ; Reset Scroll Y
+    ld [rWX], a         ; Reset Window X position
+    ld [rWY], a         ; Reset Window Y position
+
+    ; --- NEW: Clear VRAM (Tiles) ---
+    ; Clear the VRAM tile data ($8000 - $97FF) to ensure no gameplay artifacts 
+    ; (like player sprites or map tiles) remain in video memory.
+    ld hl, $8000
+    ld bc, $1800        ; Size of tile data area
+    xor a               ; Fill with 0
+    call memfill
+
+
     ; --- Load tiles ---
     ld de, TitleTiles
     ld hl, $9000            ; Wir nutzen Block 1 ($9000) für Text/UI, damit es sich nicht mit Sprites beißt
