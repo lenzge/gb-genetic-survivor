@@ -479,14 +479,14 @@ check_visual_collision:
     .enemy_loop:
     push bc             ; Save Loop Counter
 
-    ; --- 1. Check Status ---
+    ; --- 1. Check HP (Status) ---
     push hl
-    ld bc, OFF_ENEMY_STATUS
+    ld bc, OFF_ENEMY_CURRENT_HP 
     add hl, bc
     ld a, [hl]
     pop hl
     
-    cp ENEMY_STATUS_DEAD
+    or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
     ; --- 2. Koordinaten laden ---
@@ -520,15 +520,26 @@ check_visual_collision:
     ; TREFFER! (HIT)
     ; ==========================
     
-    ; 1. Status auf DEAD setzen (im RAM)
+    ; 1. HP verringern (Damage)
     push hl
-    ld bc, OFF_ENEMY_STATUS
+    ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
-    ld a, ENEMY_STATUS_DEAD
-    ld [hl], a
+    
+    ld a, [hl]          ; Load Current HP
+    sub 1               ; TODO: Use PLAYER_DAMAGE constant here
+    jr nc, .no_underflow
+    xor a               ; If Carry (Underflow), set to 0 (Saturation)
+    
+    .no_underflow:
+    ld [hl], a          ; Store new HP
+    
     pop hl
 
-    ; 2. Sprite sofort verstecken (im OAM)
+    ; 2. Check Death
+    or a                ; Check if 0
+    jr nz, .next_enemy  ; Wenn HP > 0, weiterleben
+
+    ; 3. Wenn HP == 0 -> Sprite sofort verstecken (im OAM)
     xor a
     ld [de], a          ; Y=0 setzen
 
