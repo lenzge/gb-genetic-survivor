@@ -1,5 +1,3 @@
-
-
 SECTION "WeaponCode", ROM0
 
 
@@ -701,7 +699,7 @@ scan_for_weapon_hit:
 
 
 ; ==============================================================================
-; AUTO-AIM LOGIC (FIXED)
+; AUTO-AIM LOGIC (FIXED FOR WRAPPING WORLD)
 ; ==============================================================================
 GetNearestEnemyDir:
     ld a, [wPlayerDir]
@@ -726,72 +724,48 @@ GetNearestEnemyDir:
     pop hl              ; Restore Enemy Ptr -> HL
     push hl             ; Save it back
 
-    ; --- Y Calculation (16-bit Safe) ---
+    ; =========================================================================
+    ; 8-BIT WRAPPING MATH FOR DISTANCE
+    ; We treat the world as a 256x256 Torus.
+    ; Distance = Abs(Enemy - Player) using 8-bit signed interpretation
+    ; =========================================================================
+
+    ; --- Y Calculation ---
     ld a, [hli]         ; Y Low -> HL points to Y High
     ld e, a
-    ld a, [hli]         ; Y High -> HL points to X Low
-    ld d, a
+    inc hl              ; Skip Y High (High byte is irrelevant for wrapping distance)
     
-    ld a, [wPlayerY]
-    sub e
-    ld e, a             
-    ld a, [wPlayerY+1]  
-    sbc d               
-    ld d, a             ; DE = Signed Y Dist
+    ld a, [wPlayerY]    ; PlayerY Low
+    sub e               ; Player - Enemy (Signed diff)
     
-    bit 7, d            
+    ; Abs() on 8-bit signed
+    bit 7, a            
     jr z, .dy_pos
-    ld a, e
     cpl
     inc a
-    ld e, a
-    ld a, d
-    cpl
-    adc 0
-    ld d, a             
     .dy_pos:
-    ; DE = Abs(Y)
+    ld e, a             ; E = Abs(dy) 8-bit
 
-    push de             ; Stack: [AbsY, EnemyPtr, MinDist+Counter]
-
-    ; --- X Calculation (16-bit Safe) ---
+    ; --- X Calculation ---
     ; HL currently points to X Low
     ld a, [hli]         ; X Low -> HL points to X High
-    ld e, a
-    ld a, [hl]          ; X High
     ld d, a
     
     ld a, [wPlayerX]
-    sub e
-    ld e, a             
-    ld a, [wPlayerX+1]  
-    sbc d               
-    ld d, a             ; DE = Signed X Dist
+    sub d               ; Player - Enemy
     
-    bit 7, d            
+    ; Abs() on 8-bit signed
+    bit 7, a            
     jr z, .dx_pos
-    ld a, e
     cpl
     inc a
-    ld e, a    
-    ld a, d
-    cpl
-    adc 0
-    ld d, a         
     .dx_pos:
-    ; DE = Abs(X)
+    ld d, a             ; D = Abs(dx) 8-bit
 
-    pop hl              ; HL = Abs(Y) -> Stack: [EnemyPtr, MinDist+Counter]
 
-    ; --- Check Range (>255) ---
-    ; If any High Byte is > 0, the enemy is too far (>256px)
-    ld a, d             ; X High
-    or h                ; Y High (from AbsY)
-    jr nz, .next_enemy  
-
-    ; --- Sum Distances (Low Bytes) ---
-    ld a, e             ; X Low
-    add l               ; Y Low
+    ; --- Sum Distances (Low Bytes only) ---
+    ld a, e             ; Y Abs
+    add d               ; X Abs
     jr c, .next_enemy   ; If carry, sum > 255. Skip.
 
     ; --- Compare with Current Min (B) ---
@@ -830,22 +804,25 @@ GetNearestEnemyDir:
 
 
 CalcAngleToEnemy:
-    ld a, [hli]         
+    ; HL points to Enemy Struct (Byte 0)
+    ld a, [hli]         ; Y Low
     ld e, a
-    inc hl              
-    ld a, [wPlayerY]    
+    inc hl              ; Skip Y High
+    
+    ld a, [wPlayerY]    ; Player Y Low
     ld c, a             
     ld a, e             
-    sub c               
-    ld e, a             
+    sub c               ; Enemy - Player
+    ld e, a             ; E = Signed dy
     
-    ld a, [hli]         
+    ld a, [hli]         ; X Low
     ld c, a
-    ld a, [wPlayerX]
+    
+    ld a, [wPlayerX]    ; Player X Low
     ld d, a
     ld a, c
-    sub d               
-    ld c, a             
+    sub d               ; Enemy - Player
+    ld c, a             ; C = Signed dx
     
     ld a, e
     bit 7, a
@@ -853,7 +830,7 @@ CalcAngleToEnemy:
     cpl
     inc a
     .abs_y_done:
-    ld d, a             
+    ld d, a             ; D = Abs(dy)
     
     ld a, c
     bit 7, a
@@ -861,7 +838,7 @@ CalcAngleToEnemy:
     cpl
     inc a
     .abs_x_done:
-    ld h, a             
+    ld h, a             ; H = Abs(dx)
 
     ld a, h
     add a               
