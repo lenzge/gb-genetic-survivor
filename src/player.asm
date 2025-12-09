@@ -15,6 +15,8 @@ init_player_sprite:
     ld [wPlayerFacing], a       ; Start facing Right (0)
     ld [wPlayerDir], a
     ld [wPlayerAnimFrame], a    ; Start at Frame 0
+    ld [wPlayerMoveTimer], a    ; Reset Move Timer (Move instantly)
+    
     ld a, PLAYER_MOVE_ANIM_SPEED
     ld [wPlayerAnimTimer], a    ; Init Timer
     ret
@@ -26,11 +28,12 @@ update_player:
     ; ==============================================================================
     ; 1. DIRECTION CALCULATION (Visuals)
     ; Determines wPlayerDir (0-7) and wPlayerFacing (Flip) for sprites
+    ; We do this EVERY frame for responsive turning, even if movement is delayed.
     ; ==============================================================================
     
     ld a, [wCurKeys]
     and PADF_LEFT | PADF_RIGHT | PADF_UP | PADF_DOWN
-    jp z, .anim_logic   ; If no movement keys, skip direction update (keep looking at last dir)
+    jp z, .anim_logic   ; If no movement keys, skip logic
 
     ld a, [wCurKeys]
     ld b, a             ; Store keys in B
@@ -97,7 +100,7 @@ update_player:
     
     xor a
     ld [wPlayerFacing], a
-    jr .movement_logic          ; Continue to ACTUAL MOVEMENT
+    jr .check_move_timer
 
     .set_flip:
     ld a, OAMF_XFLIP
@@ -105,10 +108,29 @@ update_player:
 
 
     ; ==============================================================================
-    ; 2. MOVEMENT LOGIC (Coordinates)
-    ; Updates wPlayerY and wPlayerX based on keys
+    ; 2. SPEED THROTTLE CHECK (New: Frame Skip Logic)
+    ; Only move if Timer == 0
     ; ==============================================================================
-    .movement_logic:
+    .check_move_timer:
+    ld hl, wPlayerMoveTimer
+    ld a, [hl]
+    and a               ; Check if 0
+    jr z, .do_move_logic
+    
+    ; If Timer > 0: Wait this frame
+    dec [hl]            ; Decrement timer
+    jr .anim_logic      ; Skip physics, but still do animation logic
+
+    .do_move_logic:
+    ; Reset Timer for next wait cycle
+    ld a, PLAYER_MOVE_DELAY
+    ld [hl], a
+
+
+    ; ==============================================================================
+    ; 3. MOVEMENT LOGIC (Coordinates)
+    ; Updates wPlayerY and wPlayerX using simple Integer Math (Fast)
+    ; ==============================================================================
     ld a, [wCurKeys]
     ld b, a
 
@@ -116,52 +138,55 @@ update_player:
     bit PADB_UP, b
     jr z, .move_down
     
-    ; Subtraction (16-bit): PlayerY - Speed
+    ; Subtraction 16-bit: PlayerY - 1
     ld hl, wPlayerY
     ld a, [hl]
-    sub PLAYER_MOVE_SPEED
-    ld [hli], a
+    sub 1           ; Low Byte - 1
+    ld [hli], a     ; Save & Inc HL to High Byte
     ld a, [hl]
-    sbc 0
+    sbc 0           ; High Byte - Carry
     ld [hl], a
+
 
     ; --- DOWN ---
     .move_down:
     bit PADB_DOWN, b
     jr z, .move_left
     
-    ; Addition (16-bit): PlayerY + Speed
+    ; Addition 16-bit: PlayerY + 1
     ld hl, wPlayerY
     ld a, [hl]
-    add PLAYER_MOVE_SPEED
+    add 1
     ld [hli], a
     ld a, [hl]
     adc 0
     ld [hl], a
+
 
     ; --- LEFT ---
     .move_left:
     bit PADB_LEFT, b
     jr z, .move_right
 
-    ; Subtraction: PlayerX - Speed
+    ; Subtraction 16-bit: PlayerX - 1
     ld hl, wPlayerX
     ld a, [hl]
-    sub PLAYER_MOVE_SPEED
+    sub 1
     ld [hli], a
     ld a, [hl]
     sbc 0
     ld [hl], a
+
 
     ; --- RIGHT ---
     .move_right:
     bit PADB_RIGHT, b
     jr z, .anim_logic
 
-    ; Addition: PlayerX + Speed
+    ; Addition 16-bit: PlayerX + 1
     ld hl, wPlayerX
     ld a, [hl]
-    add PLAYER_MOVE_SPEED
+    add 1
     ld [hli], a
     ld a, [hl]
     adc 0

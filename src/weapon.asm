@@ -701,21 +701,21 @@ scan_for_weapon_hit:
 
 
 ; ==============================================================================
-; AUTO-AIM LOGIC
+; AUTO-AIM LOGIC (FIXED)
 ; ==============================================================================
 GetNearestEnemyDir:
     ld a, [wPlayerDir]
     ld [wTemp], a       
     
     ld a, 255           
-    ld b, a             
+    ld b, a             ; B = Min Distance (Start with Max)
 
     ld hl, wEnemyData
     ld c, ENEMY_COUNT   
 
 .loop:
-    push bc             
-    push hl             
+    push bc             ; Save MinDist (B) and Counter (C)
+    push hl             ; Save Enemy Ptr
 
     ld de, OFF_ENEMY_CURRENT_HP  
     add hl, de
@@ -723,12 +723,13 @@ GetNearestEnemyDir:
     or a                         
     jp z, .next_enemy
 
-    pop hl              
-    push hl             
+    pop hl              ; Restore Enemy Ptr -> HL
+    push hl             ; Save it back
 
-    ld a, [hli]         
+    ; --- Y Calculation (16-bit Safe) ---
+    ld a, [hli]         ; Y Low -> HL points to Y High
     ld e, a
-    ld a, [hli]         
+    ld a, [hli]         ; Y High -> HL points to X Low
     ld d, a
     
     ld a, [wPlayerY]
@@ -736,55 +737,91 @@ GetNearestEnemyDir:
     ld e, a             
     ld a, [wPlayerY+1]  
     sbc d               
-
-    ld d, a             
+    ld d, a             ; DE = Signed Y Dist
     
     bit 7, d            
     jr z, .dy_pos
     ld a, e
     cpl
     inc a
-    ld e, a             
+    ld e, a
+    ld a, d
+    cpl
+    adc 0
+    ld d, a             
     .dy_pos:
+    ; DE = Abs(Y)
 
-    ld a, [hli]
-    ld l, [hl]          
-    ld h, a             
+    push de             ; Stack: [AbsY, EnemyPtr, MinDist+Counter]
+
+    ; --- X Calculation (16-bit Safe) ---
+    ; HL currently points to X Low
+    ld a, [hli]         ; X Low -> HL points to X High
+    ld e, a
+    ld a, [hl]          ; X High
+    ld d, a
     
     ld a, [wPlayerX]
-    sub h
-    ld l, a             
+    sub e
+    ld e, a             
     ld a, [wPlayerX+1]  
-    sbc 0               
+    sbc d               
+    ld d, a             ; DE = Signed X Dist
     
-    bit 7, a            
+    bit 7, d            
     jr z, .dx_pos
-    ld a, l
+    ld a, e
     cpl
     inc a
-    ld l, a             
+    ld e, a    
+    ld a, d
+    cpl
+    adc 0
+    ld d, a         
     .dx_pos:
+    ; DE = Abs(X)
 
-    ld a, e             
-    add l               
-    jr c, .next_enemy   
+    pop hl              ; HL = Abs(Y) -> Stack: [EnemyPtr, MinDist+Counter]
 
+    ; --- Check Range (>255) ---
+    ; If any High Byte is > 0, the enemy is too far (>256px)
+    ld a, d             ; X High
+    or h                ; Y High (from AbsY)
+    jr nz, .next_enemy  
+
+    ; --- Sum Distances (Low Bytes) ---
+    ld a, e             ; X Low
+    add l               ; Y Low
+    jr c, .next_enemy   ; If carry, sum > 255. Skip.
+
+    ; --- Compare with Current Min (B) ---
     cp b                
-    jr nc, .next_enemy  
+    jr nc, .next_enemy  ; If A >= B, not closer.
 
-    ld b, a             
+    ; --- New Closest Found! ---
+    ld b, a             ; Update MinDist
     
-    pop hl 
-    push hl
+    ; Calc Angle (We must save B/C because CalcAngle destroys registers)
+    pop hl              ; Get EnemyPtr
+    push hl             ; Put it back
+    
+    push bc             ; Save Current MinDist & Counter
     call CalcAngleToEnemy
-    ld [wTemp], a       
+    ld [wTemp], a       ; Save Direction
+    pop bc              ; Restore
+    
+    ; Fall through to .next_enemy
 
     .next_enemy:
-    pop hl              
+    pop hl              ; Restore EnemyPtr
     ld de, ENEMY_STRUCT_SIZE
     add hl, de          
     
-    pop bc              
+    ; --- FIX: Restore Counter (C) but KEEP updated MinDist (B) ---
+    pop de              ; D = Old B, E = Old C
+    ld c, e             ; Restore C (Counter) from Stack
+    ; We ignore D (Old MinDist) and keep B (Current MinDist)
+    
     dec c
     jp nz, .loop
 

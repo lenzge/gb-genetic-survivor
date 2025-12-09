@@ -1,16 +1,11 @@
-
-
-
 ; Enemy data constants
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C100        ; Reserve memory block for all enemies
-
-DEF ENEMY_COUNT             EQU 20    ; Number of enemies
-
-DEF ENEMY_RESPAWN_DELAY     EQU 120 ; Frames to wait before respawn (60 = 1 sec)
+DEF ENEMY_COUNT             EQU 15           ; Number of enemies (1 - 20)
+DEF ENEMY_RESPAWN_DELAY     EQU 1            ; Frames to wait before respawn (60 = 1 sec)(can not be 0)
 
 ; --- Enemy Struct Layout ---
-; Total Size: 15 Bytes -> using Offsets for readability
+; Total Size: 17 Bytes
 DEF OFF_ENEMY_Y             EQU 0 ; Word (2 Bytes)
 DEF OFF_ENEMY_X             EQU 2 ; Word (2 Bytes)
 DEF OFF_ENEMY_ERROR         EQU 4 ; Byte - Bresenham Error Accumulator
@@ -20,16 +15,17 @@ DEF OFF_ENEMY_STATE         EQU 7 ; Byte - Internal State Timer (not inherited)
 
 ; --- Genes (Mutable Parameters) ---
 DEF OFF_ENEMY_GENE_TYPE     EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
-DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Movement Speed
+DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
-
 DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Context Param A (e.g. Aggro Range)
 DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
-; More genes can be added later
 
-DEF ENEMY_STRUCT_SIZE       EQU 15 ; Total bytes per enemy in WRAM
+                                   ; Byte 15 is padding (CPUs dislike odd Addresses)
+DEF OFF_ENEMY_MOVE_TIMER    EQU 16 ; Byte - Movement Wait Timer (Runtime)
+
+DEF ENEMY_STRUCT_SIZE       EQU 17 ; Total bytes per enemy in WRAM
 
 
 ; Player data constants
@@ -42,11 +38,15 @@ DEF VISUAL_CENTER_Y    EQU 72   ; Logical Center of screen Y (144 / 2)
 DEF PLAYER_RENDER_X       EQU 84   ; Hardware Center of screen X --> 80 - 4(Center) + 8 (Hardware Offset)
 DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Center) + 16 (Hardware Offset)
 
-DEF PLAYER_MOVE_SPEED       EQU 1    ; Pixels per frame movement speed
-DEF PLAYER_MOVE_ANIM_SPEED  EQU 10   ; Animation speed (higher = slower)
+; --- Player Speed Settings ---
+; 0 = Move every frame (60 FPS movement - Fast/Smooth)
+; 1 = Move every 2nd frame (30 FPS movement - Slower)
+DEF PLAYER_MOVE_DELAY     EQU 0   
+DEF PLAYER_MOVE_ANIM_SPEED EQU 10  ; Animation speed (higher = slower)
 
 DEF PLAYER_DAMAGE   EQU 30
 
+; Directions
 DEF DIR_RIGHT       EQU 0
 DEF DIR_RIGHT_UP    EQU 1
 DEF DIR_UP          EQU 2
@@ -68,9 +68,9 @@ DEF WEAPON_TILE_D_BLADE  EQU 9  ; Diagonal blade
 ; Auto Attack Config 
 ; The swing logic uses the 8 cardinal directions (45 degrees per step)
 
-                                ; 360*  180*  90*
-DEF WEAPON_ARC_STEPS    EQU  3  ;   8     5    3
-DEF WEAPON_START_OFFSET EQU -1  ;  -4    -2   -1    ; Start 2 directions "back" relative to player facing
+                                ; 360* 180* 90*
+DEF WEAPON_ARC_STEPS    EQU  3  ; 8     5    3
+DEF WEAPON_START_OFFSET EQU -1  ; -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
 ;DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)
@@ -83,7 +83,7 @@ DEF WEAPON_ANIM_DELAY    EQU 0   ; ANIMATION SPEED: Frames to wait between steps
 
 ; Incremement with upgrade
 DEF WEAPON_COOLDOWN      EQU 25  ; Attack Speed (Frames to wait AFTER attack finishes (Higher = Slower fire rate))
-DEF WEAPON_WAVE_MAX_DIST EQU 20  ; Attack Reach
+DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
 
 
 ; Weapon direction spread
