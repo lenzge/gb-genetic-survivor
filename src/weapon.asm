@@ -1,30 +1,34 @@
+
+
 SECTION "WeaponCode", ROM0
 
-; ----------------------------------------------------------------
-; Initialize Weapon
-; ----------------------------------------------------------------
+
 init_weapon:
+; ======================================================================================================    
     xor a
     ld [wWeaponCooldown], a
     ld [wWeaponActive], a
-    ld [wWeaponStep], a
+    ld [wWeaponStep], a      
     ld [wWeaponTimer], a
     
-    ; Start range of weapon (changeable via gameplay logic)
-    ld a, 0                 
-    ld [wWeaponRange], a    
+    ld a, WEAPON_SPREAD_90                 
+    ld [wWeaponSpread], a    
+
+    ld a, WEAPON_WIDTH_1    
+    ld [wWeaponWidth], a
     ret
 
 
-; ----------------------------------------------------------------
-; Update Weapon
-; ----------------------------------------------------------------
+
 update_weapon:
+; ======================================================================================================    
+    
+    ; --- Check Weapon ---------------------------------------------------------------------------------
     ld a, [wWeaponActive]
     and a
-    jr nz, .update_swing_logic
+    jr nz, .update_wave_logic
 
-    ; --- Cooldown Check ---
+    ; --- Weapon Cooldown Loop ---
     ld a, [wWeaponCooldown]
     or a
     jr z, .start_attack
@@ -32,440 +36,514 @@ update_weapon:
     ld [wWeaponCooldown], a
     ret
 
+    ; --- Activate Weapon ---
     .start_attack:
-    ; --- Init Attack ---
     ld a, 1
-    ld [wWeaponActive], a
+    ld [wWeaponActive], a       ; Activate weapon
     
-    ; Snapshot the player's current direction.
-    ; This ensures the swing is relative to where they looked when they started,
-    ; even if they turn around during the swing.
-    ld a, [wPlayerDir]
-    ld [wWeaponBaseDir], a
+    ; --- Attack Config ---
+    call GetNearestEnemyDir    ; Config: Auto-Aim
+    ; ld a, [wPlayerDir]          ; Config: Attack in facing direction
+    ld [wWeaponBaseDir], a      ; Set attack direction
     
-    xor a
-    ld [wWeaponStep], a      ; Start at step 0 of the arc
-    ld a, WEAPON_SWING_SPEED
-    ld [wWeaponTimer], a
-    
-    call calc_render_dir     ; Calculate initial visual direction immediately
+    ld a, 8                     ; Weapon start distance offset
+    ld [wWeaponStep], a      
     ret
 
 
-    .update_swing_logic:
-    ; --- Handle Timer ---
-    ld a, [wWeaponTimer]
-    dec a
+    ; --- Update Wave ----------------------------------------------------------------------------------     
+    .update_wave_logic:
+
+    ; --- Animation Speed Logic ---
+    ld a, [wWeaponTimer]    ; This dictates how fast the wave moves visually
+    and a
+    jr z, .move_step        ; If 0, move
+
+    dec a                   ; Else, decrement Timer   
     ld [wWeaponTimer], a
-    jr nz, .done_update      ; If timer not done, keep drawing same direction
+    ret                     
 
-    ; --- Next Step ---
-    ld a, WEAPON_SWING_SPEED
-    ld [wWeaponTimer], a     ; Reset timer
+    .move_step:
+    ld a, WEAPON_ANIM_DELAY ; Reset the Animation Timer
+    ld [wWeaponTimer], a
 
-    ld a, [wWeaponStep]
-    inc a
+
+    ld a, [wWeaponStep]     ; Move wave forward
+    add WEAPON_WAVE_SPEED    
     ld [wWeaponStep], a
     
-    ; Check if we finished the arc
-    cp WEAPON_ARC_STEPS
-    jr nc, .end_attack       ; If Step >= MaxSteps, stop
-
-    ; Calculate new direction for this step
-    call calc_render_dir
-    jr .done_update
+    cp WEAPON_WAVE_MAX_DIST ; Check if Reached Max Distance
+    jr nc, .end_attack       
+    
+    ret
 
     .end_attack:
     xor a
     ld [wWeaponActive], a
-    ld a, WEAPON_REPEAT_DELAY ; Delay before next auto-attack
+
+    
+    ld a, WEAPON_COOLDOWN   ; Set the separate Cooldown Timer ("Reload time")
     ld [wWeaponCooldown], a
-    ret
-
-    .done_update:
-    ret
-
-
-; --- Helper to calculate current sword angle ---
-calc_render_dir:
-    ; Formula: RenderDir = (BaseDir + StartOffset + CurrentStep) & 7
-    
-    ld a, [wWeaponBaseDir]
-    ld b, a
-    
-    ; Add Offset (e.g. -2 to start 90 degrees CCW)
-    ld a, WEAPON_START_OFFSET
-    add b
-    ld b, a
-    
-    ; Add Current Step within the arc
-    ld a, [wWeaponStep]
-    add b
-    
-    ; Wrap around 0-7 (Bitmask for 8 directions)
-    and $07 
-    
-    ld [wWeaponRenderDir], a ; Store result for draw_weapon
     ret
 
 
 ; ----------------------------------------------------------------
-; Draw Weapon
+; Draw Weapon (THE WAVE)
 ; ----------------------------------------------------------------
 draw_weapon:
     ld a, [wWeaponActive]
     and a
-    ret z
+    jr z, .hide_weapon       ; Hide weapon if not active
 
-    ; ------------------------------------------------------------
-    ; MODULAR SWORD DRAWING (Preserved Logic)
-    ; ------------------------------------------------------------
+    ld a, [wWeaponBaseDir]
+    ld b, a                  
     
-    ; 1. Calculate Read Address (Table lookup)
-    ; CHANGE: Use wWeaponRenderDir (Calculated Angle) instead of wPlayerDir (Input)
-    ld a, [wWeaponRenderDir] 
-    ld c, a
-    add a, a        ; x2
-    add a, a        ; x4
-    ld b, a         ; B = Dir * 4
+    ld a, [wWeaponSpread]     
+    ld c, a                  
+    
+    ; Start OAM writing at Sprite #20
+    ld hl, _OAMRAM + (20 * 4) 
+
+    ; --- WAVE 1 (Center) ---
+    ld a, b                  
+    call draw_single_wave
+    
+    ; --- WAVE 2 ---
     ld a, c
-    add a, a        ; x2
-    add a, b        ; A = Dir*6
-    
-    ld c, a
-    ld b, 0
-    ld hl, WeaponModularTable
-    add hl, bc
-    
-    ld d, h
-    ld e, l         ; DE = Pointer to Data (Table)
-
-    ; --- SETUP SPRITE SLOT ---
-    ; Start at Sprite 39 (Last one)
-    ld hl, _OAMRAM + (39 * 4)   
-
-
-    ; ==========================
-    ; DRAW ROOT SEGMENT (First piece of blade)
-    ; ==========================
-    
-    ; 1. Root Y
-    ld a, [de]
-    inc de
-    ld b, a             ; B = Current Y Offset
-    ld a, PLAYER_RENDER_Y
-    add b
-    ld [hli], a
-    
-    ; 2. Root X
-    ld a, [de]
-    inc de
-    ld c, a             ; C = Current X Offset
-    ld a, PLAYER_RENDER_X
-    add c
-    ld [hli], a
-    
-    ; 3. Tile ID (Now a Blade Tile!)
-    ld a, [de]
-    inc de
-    ld [hli], a
-    
-    ; 4. Attributes
-    push bc
-    call GetWeaponFlip
-    pop bc
-    ld [hli], a
-    
-    ; Move pointer back for next sprite
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-
-
-    ; ==========================
-    ; PREPARE EXTENSION LOGIC
-    ; ==========================
-    
-    ; SAFETY: Use stack to protect HL (OAM Pointer)
-    
-    ; 1. Read Step Y and push to Stack
-    ld a, [de]
-    inc de
-    push af       ; Stack: [StepY]
-    
-    ; 2. Read Step X and push to Stack
-    ld a, [de]
-    inc de
-    push af       ; Stack: [StepX, StepY]
-    
-    ; 3. Read Tile ID (Blade)
-    ld a, [de]
-    ld [wTemp], a
-    
-    ; Table reading done. Retrieve steps into D and E.
-    
-    pop af
-    ld e, a       ; E = Step X
-    pop af
-    ld d, a       ; D = Step Y
-    
-    
-    ; --- SAVE MICRO STEPS ---
-    push de             ; Save Micro Steps on Stack for Remainder loop!
-    
-    ; --- CALCULATE FULL STEPS ---
-    ; Multiply D and E by 4
-    sla d
-    sla d
-    sla e
-    sla e
-    
-    ; Now: D/E = Full Steps. Stack has Micro Steps.
-    
-    ld a, [wWeaponRange] ; Remaining Units
-    
-    
-    ; ==========================
-    ; LOOP: FULL SEGMENTS
-    ; ==========================
-    .full_segment_loop:
-    cp 4                ; Do we have at least 4 units?
-    jr c, .restore_micro_steps ; If A < 4, stop full loop
-    
-    ; --- Draw Full Segment ---
-    
-    ; 1. Update Offsets (Add Full Step stored in D/E)
-    push af             ; Save Range Counter
+    cp WEAPON_SPREAD_180        
+    jr c, .done
     
     ld a, b
-    add d               ; Y + FullStepY
-    ld b, a
-    
+    add 4                    
+    and 7                    
+    call draw_single_wave
+
+    ; --- WAVE 3 & 4 ---
     ld a, c
-    add e               ; X + FullStepX
-    ld c, a
+    cp WEAPON_SPREAD_360        
+    jr c, .done
     
-    ; 2. Write to OAM
-    ld a, PLAYER_RENDER_Y
-    add b
-    ld [hli], a         ; Write Y
+    ld a, b
+    add 2                    
+    and 7
+    call draw_single_wave
     
-    ld a, PLAYER_RENDER_X
-    add c
-    ld [hli], a         ; Write X
-    
-    ld a, [wTemp]
-    ld [hli], a         ; Write Tile
-    
-    push bc             ; Save offsets
-    push de             ; Save Full Steps
+    ld a, b
+    add 6                    
+    and 7
+    call draw_single_wave
+
+    .done:
+    ret
+
+; --- HIDE LOGIC ---
+    ; Delete OAM Slots of weapon
+    .hide_weapon:
+    ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
+    ld b, 20                  ; Delete 20 sprites (safety buffer)
+    xor a
+    .clear_loop:
+    ld [hli], a               ; Y = 0 (hidden)
+    inc hl                    ; Skip X
+    inc hl                    ; Skip Tile
+    inc hl                    ; Skip Attr
+    dec b
+    jr nz, .clear_loop
+    ret
+
+
+
+; ----------------------------------------------------------------
+; Helper: Draw Single Wave Sprite (And its width-extensions)
+; Input: A = Direction (0-7), HL = OAM Pointer
+; Returns: HL updated to next free OAM slot
+; ----------------------------------------------------------------
+draw_single_wave:
+    ld [wTemp], a       ; Save Direction globally
+    push bc             ; Save Context (Caller BC)
     push hl             ; Save OAM Pointer
-    call GetWeaponFlip
-    ld b, a             ; Store Flags
-    pop hl              ; Restore OAM
-    pop de              ; Restore Steps
-    ld a, b             ; Get Flags back
-    pop bc              ; Restore offsets
-    ld [hli], a         ; Write Attr
     
-    ; Decrement Pointer (-8)
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    dec hl
+    ; 2. Calculate Center
+    ld e, a
+    ld d, 0
+    ld hl, WaveDirTable
+    add hl, de
+    add hl, de
+    ld a, [hli] ; Y Fac
+    ld d, a
+    ld a, [hl]  ; X Fac
+    ld e, a
     
-    pop af              ; Restore Range Counter
-    sub 4               ; Decrement by 4 units
-    jr .full_segment_loop
-
-
-    .restore_micro_steps:
-    ; Restore Micro Steps from Stack into D/E
-    pop de
-
-    ; ==========================
-    ; REMAINDER (The Tip)
-    ; ==========================
-    .remainder:
-    or a                ; Is remainder 0?
-    ret z               ; If 0, done
-    
-    push af             ; Save remainder count
-    
-    ; Loop to add micro steps
-    .micro_add_loop:
-    ld a, b
-    add d               ; Y + MicroStepY
-    ld b, a
-    
+    ; Scale Dist
+    ld a, [wWeaponStep]
+    ld c, a
+    ld a, [wTemp]
+    bit 0, a
+    jr z, .math_real
+    ; Diagonal Correction (D * 0.75)
     ld a, c
-    add e               ; X + MicroStepX
+    srl a
+    srl a
+    ld l, a
+    ld a, c
+    sub l
     ld c, a
     
-    pop af
-    dec a
-    push af
-    jr nz, .micro_add_loop
+    .math_real:
+    ; Calc Y
+    ld a, d
+    call ApplyFactorToDist 
+    add PLAYER_RENDER_Y
+    ld b, a ; Center Y
     
-    pop af
+    ; Calc X
+    ld a, e
+    call ApplyFactorToDist 
+    add PLAYER_RENDER_X
+    ld c, a ; Center X
     
-    ; --- Draw Tip Sprite ---
-    
-    ; Write Y
-    ld a, PLAYER_RENDER_Y
-    add b
-    ld [hli], a
-    
-    ; Write X
-    ld a, PLAYER_RENDER_X
-    add c
-    ld [hli], a
-    
-    ; Write Tile
+    ; Get Tile/Attr
     ld a, [wTemp]
-    ld [hli], a
+    ld e, a
+    ld d, 0
+    ld hl, WaveStyleTable
+    add hl, de
+    add hl, de
+    ld a, [hli] ; Tile
+    ld d, a
+    ld a, [hl]  ; Attr
+    ld e, a
     
-    ; Write Attr
-    call GetWeaponFlip
-    ld [hli], a
+    ; 3. Draw Center (Always Full Tile)
+    pop hl      ; Restore OAM Pointer
+    call WriteSpriteToOAM
+    ; HL is now updated (Next Sprite)
+
+    ; 4. Draw Wings (Dynamic Tiles & Growth)
+    ld a, [wWeaponWidth]
+    and a
+    jp z, .done_drawing ; If width 0, done
     
+    ; --- PREPARE STACK FOR LOOP ---
+    push de ; Global Base Tile/Attr
+    push bc ; Global Center Y/X
+    push hl ; Global OAM Pointer (Updated)
+    
+    ; Calc Perp Vector
+    ld a, [wTemp] 
+    ld e, a
+    ld d, 0
+    ld hl, WavePerpTable
+    add hl, de
+    add hl, de
+    ld a, [hli]
+    ld b, a ; B = Perp Y
+    ld a, [hl]
+    ld c, a ; C = Perp X
+    
+    push bc ; Global Perp Y/X
+    
+    ld a, [wWeaponWidth]
+    ld d, a ; D = Loop Counter (Max Width Level)
+    
+    .width_loop:
+        ; ---------------------------------------------------------
+        ; 1. CALCULATE OFFSET & CLAMPING
+        ; ---------------------------------------------------------
+        
+        ld e, d     ; E = Target Offset (1px spacing)
+        
+        ; Limit Calculation (Dynamic Growth)
+        push bc     ; Save Perp (Stack Depth: +2)
+        ld a, [wWeaponStep]
+        sub 8
+        jr c, .force_clamp_zero
+        
+        ld b, a     ; B = Limit
+        
+        ld a, e
+        cp b
+        jr c, .offset_ok
+        
+        ld a, b     ; Clamp
+        ld e, a
+        and a
+        jr z, .skip_wing_draw ; Hidden
+        
+        jr .offset_ok
+
+        .force_clamp_zero:
+        xor a
+        ld e, a
+        jr .skip_wing_draw
+
+        .offset_ok:
+        pop bc      ; Restore Perp
+        
+        ; ---------------------------------------------------------
+        ; 2. TILE SELECTION (MORPHING)
+        ; ---------------------------------------------------------
+        push de     ; Save Loop/Offset
+        push bc     ; Save Perp
+        
+        ; Determine Tile Modifier based on distance E
+        ld a, e     ; Get Offset
+        cp 3
+        jr c, .use_small
+        cp 6
+        jr c, .use_medium
+        
+        ; .use_full:
+        xor a       ; Modifier 0
+        jr .set_tile
+        
+        .use_medium:
+        ld a, 3     ; Modifier 3
+        jr .set_tile
+        
+        .use_small:
+        ld a, 6     ; Modifier 6
+        
+        .set_tile:
+        ld b, a     ; B = Tile Modifier
+        
+        ; Load Base Tile from Stack (Global Tile at SP+10)
+        ld hl, sp+10 
+        inc hl       ; Point to High Byte (Tile ID)
+        ld a, [hl]   ; Load Base Tile
+        add b        ; Add Modifier
+        ld d, a      ; D = New Tile ID
+        
+        dec hl       ; Point to Low Byte (Attr)
+        ld a, [hl]   
+        ld e, a      ; E = Attr
+        
+        ; ---------------------------------------------------------
+        ; 3. DRAW WINGS
+        ; ---------------------------------------------------------
+        
+        ; Restore Offset E from stack (SP+2)
+        ld hl, sp+2 
+        ld a, [hl]
+        push de     ; Save Tile/Attr for Wing 2!
+        ld e, a     ; E = Offset
+        
+        
+        ; --- WING 1 (Positive) ---
+        ld hl, sp+3 ; Perp Y (Inside saved BC at SP+2)
+        ld a, [hl]  
+        call ApplyFactorE
+        ld b, a     ; Offset Y
+        
+        ld hl, sp+11 ; Global Center Y
+        ld a, [hl]
+        add b
+        ld b, a     ; Final Y
+        
+        ld hl, sp+2 ; Perp X (C)
+        ld a, [hl]  
+        call ApplyFactorE
+        ld c, a     ; Offset X
+        
+        ld hl, sp+10 ; Global Center X
+        ld a, [hl]
+        add c
+        ld c, a     ; Final X
+        
+        pop de      ; Recover Tile/Attr
+        push de     ; Save again
+        call WriteWingSprite_Helper
+
+        ; --- WING 2 (Negative) ---
+        
+        ; Restore Offset E
+        ld hl, sp+4 ; Offset DE is at +4 now
+        ld a, [hl]
+        ld e, a     
+        
+        ; Restore Perp
+        ld hl, sp+3 ; Perp Y (B) is at +3
+        ld a, [hl]  
+        cpl
+        inc a       
+        call ApplyFactorE
+        ld b, a
+        
+        ld hl, sp+11 ; Center Y
+        ld a, [hl]
+        add b
+        ld b, a     
+
+        ld hl, sp+2 ; Perp X (C)
+        ld a, [hl]  
+        cpl
+        inc a       
+        call ApplyFactorE
+        ld c, a
+        
+        ld hl, sp+10 ; Center X
+        ld a, [hl]
+        add c
+        ld c, a     
+        
+        pop de ; Restore Tile/Attr into D/E
+        call WriteWingSprite_Helper
+        
+        ; Restore Loop Stack
+        pop bc ; Pop Perp
+        pop de ; Pop Loop/Offset
+        
+        jr .next_iter
+
+        .skip_wing_draw:
+        pop bc ; Restore Perp
+        
+        .next_iter:
+        dec d
+        jp nz, .width_loop
+
+    ; Cleanup Stack (4 Pushes)
+    pop bc ; Perp
+    pop hl ; OAM
+    pop bc ; Center
+    pop de ; Tile
+    
+    .done_drawing:
+    pop bc ; Original Context
     ret
 
 
 ; ----------------------------------------------------------------
-; Helper & Table
+; HELPER FUNCTIONS (GLOBAL)
 ; ----------------------------------------------------------------
-GetWeaponFlip:
-    ; CHANGE: Check wWeaponRenderDir instead of wPlayerDir
-    ld a, [wWeaponRenderDir]
-    cp 3
-    jr z, .flip_x
-    cp 4
-    jr z, .flip_x
-    cp 5
-    jr z, .xy_flip
-    cp 6
-    jr z, .flip_y
-    cp 7
-    jr z, .flip_y
+
+WriteWingSprite_Helper:
+    push hl 
+    
+    ld hl, sp+10
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a     ; HL = OAM Ptr
+    
+    ld a, l
+    cp 160
+    jr nc, .skip_write
+    
+    ld a, b
+    ld [hli], a
+    ld a, c
+    ld [hli], a
+    
+    ld a, d
+    ld [hli], a
+    ld a, e
+    ld [hli], a
+    
+    .skip_write:
+    ld d, h
+    ld e, l
+    ld hl, sp+10
+    ld a, e
+    ld [hli], a
+    ld [hl], d
+    
+    pop hl 
+    ret
+
+
+ApplyFactorToDist:
+    and a
+    jr z, .ret_zero
+    bit 7, a
+    jr nz, .ret_neg
+    ld a, c
+    ret
+    .ret_neg:
+    ld a, c
+    cpl
+    inc a
+    ret
+    .ret_zero:
     xor a
     ret
-    .flip_x:
-    ld a, OAMF_XFLIP
+
+ApplyFactorE:
+    and a
+    jr z, .ret_zero
+    bit 7, a
+    jr nz, .ret_neg_e
+    ld a, e
     ret
-    .flip_y:
-    ld a, OAMF_YFLIP
+    .ret_neg_e:
+    ld a, e
+    cpl
+    inc a
     ret
-    .xy_flip:
-    ld a, OAMF_XFLIP | OAMF_YFLIP
+    .ret_zero:
+    xor a
     ret
 
 
-; ================================================================
-; MODULAR WEAPON TABLE (Unchanged)
-; ================================================================
-WeaponModularTable:
-    
-    ; ------------------------------------------------------------------
-    ; 0: RIGHT (Facing East)
-    ; ------------------------------------------------------------------
-    db 1, 8, WEAPON_TILE_H_BLADE 
-    db 0, 2, WEAPON_TILE_H_BLADE 
-    
-    ; ------------------------------------------------------------------
-    ; 1: RIGHT-UP (Diagonal North-East)
-    ; ------------------------------------------------------------------
-    db -6, 8, WEAPON_TILE_D_BLADE 
-    db -1, 1, WEAPON_TILE_D_BLADE 
-    
-    ; ------------------------------------------------------------------
-    ; 2: UP (Facing North)
-    ; ------------------------------------------------------------------
-    db -10, 0, WEAPON_TILE_V_BLADE 
-    db -2, 0, WEAPON_TILE_V_BLADE 
-    
-    ; ------------------------------------------------------------------
-    ; 3: LEFT-UP (North-West) -> Uses X-Flip in code!
-    ; ------------------------------------------------------------------
-    db -6, -8, WEAPON_TILE_D_BLADE 
-    db -1, -1, WEAPON_TILE_D_BLADE 
-    
-    ; ------------------------------------------------------------------
-    ; 4: LEFT (West) -> Uses X-Flip in code!
-    ; ------------------------------------------------------------------
-    db 1, -8, WEAPON_TILE_H_BLADE 
-    db 0, -2, WEAPON_TILE_H_BLADE
-    
-    ; ------------------------------------------------------------------
-    ; 5: LEFT-DOWN (South-West) -> Uses XY-Flip in code!
-    ; ------------------------------------------------------------------
-    db 6, -8, WEAPON_TILE_D_BLADE 
-    db 1, -1, WEAPON_TILE_D_BLADE
-    
-    ; ------------------------------------------------------------------
-    ; 6: DOWN (South) -> Uses Y-Flip in code!
-    ; ------------------------------------------------------------------
-    db 10, 0, WEAPON_TILE_V_BLADE 
-    db 2, 0, WEAPON_TILE_V_BLADE
-    
-    ; ------------------------------------------------------------------
-    ; 7: RIGHT-DOWN (South-East) -> Uses Y-Flip in code!
-    ; ------------------------------------------------------------------
-    db 6, 8, WEAPON_TILE_D_BLADE 
-    db 1, 1, WEAPON_TILE_D_BLADE
+WriteSpriteToOAM:
+    ld a, l
+    cp 160
+    ret nc      
 
+    ld a, b
+    ld [hli], a ; Y
+    ld a, c
+    ld [hli], a ; X
+    ld a, d
+    ld [hli], a ; Tile
+    ld a, e
+    ld [hli], a ; Attr
+    ret
 
 ; ----------------------------------------------------------------
-; Weapon Graphics (Unchanged)
+; LOOKUP TABLES
 ; ----------------------------------------------------------------
-weapon_tiles_start:
-    ; Tile 7: Horizontal Blade (Line)
-    dw `00000000
-    dw `00000000
-    dw `11111111    
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
 
-    ; Tile 8: Vertical Blade
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
+WaveDirTable:
+    db  0,  1   ; 0 Right
+    db -1,  1   ; 1 RightUp
+    db -1,  0   ; 2 Up
+    db -1, -1   ; 3 LeftUp
+    db  0, -1   ; 4 Left
+    db  1, -1   ; 5 LeftDown
+    db  1,  0   ; 6 Down
+    db  1,  1   ; 7 RightDown
 
-    ; Tile 9: Diagonal Blade
-    dw `00000001
-    dw `00000010
-    dw `00000100
-    dw `00001000
-    dw `00010000
-    dw `00100000
-    dw `01000000
-    dw `10000000
-weapon_tiles_end:
+WavePerpTable:
+    db -1,  0   ; 0 Right -> Up
+    db -1, -1   ; 1 RightUp -> TopLeft
+    db  0, -1   ; 2 Up -> Left
+    db  1, -1   ; 3 LeftUp -> BotLeft
+    db  1,  0   ; 4 Left -> Down
+    db  1,  1   ; 5 LeftDown -> BotRight
+    db  0,  1   ; 6 Down -> Right
+    db -1,  1   ; 7 RightDown -> TopRight
 
+; -------------------------------------------------------------
+; WAVE STYLE TABLE (FIXED ORIENTATION)
+; -------------------------------------------------------------
+WaveStyleTable:
+    ; ID 7 = Horizontal (-), ID 8 = Vertical (|), ID 9 = Diag (\)
+    
+    db  8,              0                        ; 0 Right -> Use VERTICAL (8)
+    db  9,              0                        ; 1 RightUp
+    db  7,              0                        ; 2 Up    -> Use HORIZONTAL (7)
+    db  9,              OAMF_XFLIP               ; 3 LeftUp
+    db  8,              0                        ; 4 Left  -> Use VERTICAL (8)
+    db  9,              0                        ; 5 LeftDown
+    db  7,              0                        ; 6 Down  -> Use HORIZONTAL (7)
+    db  9,              OAMF_XFLIP               ; 7 RightDown
 
 
 ; ================================================================
-; VISUAL COLLISION CHECK (Final Version)
+; VISUAL COLLISION CHECK
 ; ================================================================
 
-DEF HIT_DIST EQU 8   ; Normale Hitbox (8 Pixel)
+DEF HIT_DIST EQU 8   
 
 check_visual_collision:
     ld a, [wWeaponActive]
@@ -474,10 +552,10 @@ check_visual_collision:
 
     ld b, ENEMY_COUNT
     ld hl, wEnemyData
-    ld de, _OAMRAM + 4
+    ld de, _OAMRAM + 4 
 
     .enemy_loop:
-    push bc             ; Save Loop Counter
+    push bc             
 
     ; --- 1. Check HP (Status) ---
     push hl
@@ -489,30 +567,26 @@ check_visual_collision:
     or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
-    ; --- 2. Koordinaten laden ---
-    ld a, [de]          ; Y aus OAM
+    ld a, [de]          
     and a
-    jp z, .next_enemy   ; Wenn Y=0 (unsichtbar), ignorieren
-    ld b, a             ; B = Enemy Y
+    jp z, .next_enemy   
+    ld b, a             
     
     inc de
-    ld a, [de]          ; X aus OAM
-    ld c, a             ; C = Enemy X
-    dec de              ; DE zurück auf Y
+    ld a, [de]          
+    ld c, a             
+    dec de              
 
-    push hl             ; Save EnemyData Ptr
-    push de             ; Save OAM Ptr
+    push hl             
+    push de             
 
-    ; Suche nach Treffer
     call scan_for_weapon_hit
-    
-    ; Ergebnis (A) in B sichern (Stack-Protection!)
     ld b, a
 
-    pop de              ; Restore OAM Ptr
-    pop hl              ; Restore EnemyData Ptr
+    pop de              
+    pop hl              
 
-    ld a, b             ; Ergebnis zurückholen
+    ld a, b             
     and a
     jr z, .next_enemy   ; Kein Treffer -> Weiter
 
@@ -541,51 +615,44 @@ check_visual_collision:
 
     ; 3. Wenn HP == 0 -> Sprite sofort verstecken (im OAM)
     xor a
-    ld [de], a          ; Y=0 setzen
+    ld [de], a          
 
     .next_enemy:
     ld bc, ENEMY_STRUCT_SIZE
-    add hl, bc          ; Next Enemy Data
+    add hl, bc          
     
     inc de
     inc de
     inc de
-    inc de              ; Next OAM Slot
+    inc de              
     
-    pop bc              ; Restore Counter
+    pop bc              
     dec b
     jp nz, .enemy_loop
     ret
 
 
-; ----------------------------------------------------------------
-; Subroutine: Scannt OAM nach Schwert-Tiles
-; ----------------------------------------------------------------
 scan_for_weapon_hit:
-    ld hl, _OAMRAM + (39 * 4) ; Start bei Sprite 39
-    ld e, 15                  ; Max 15 Sprites prüfen
+    ld hl, _OAMRAM + (20 * 4) 
+    ld e, 20                  
 
     .search_loop:
     inc hl
-    inc hl              ; Point to Tile ID
+    inc hl              
     ld a, [hl]
     dec hl
-    dec hl              ; Back to Y
+    dec hl              
 
-    ; Ist es ein Schwert Tile?
-    cp WEAPON_TILE_H_BLADE
-    jr z, .check_dist
-    cp WEAPON_TILE_V_BLADE
-    jr z, .check_dist
-    cp WEAPON_TILE_D_BLADE
-    jr z, .check_dist
+    cp 7 
+    jr c, .next_candidate
+    cp 16
+    jr nc, .next_candidate
     
-    jr .next_candidate
+    jr .check_dist
 
     .check_dist:
-    ; Y Check
-    ld a, [hli]       ; Lade Sword Y
-    sub b             ; SwordY - EnemyY
+    ld a, [hli]       
+    sub b             
     bit 7, a
     jr z, .pos_y
     cpl
@@ -594,9 +661,8 @@ scan_for_weapon_hit:
     cp HIT_DIST
     jr nc, .miss_candidate_x
 
-    ; X Check
-    ld a, [hl]        ; Lade Sword X
-    sub c             ; SwordX - EnemyX
+    ld a, [hl]        
+    sub c             
     bit 7, a
     jr z, .pos_x
     cpl
@@ -605,12 +671,11 @@ scan_for_weapon_hit:
     cp HIT_DIST
     jr nc, .miss_candidate_x
 
-    ; TREFFER!
     ld a, 1
     ret
 
     .miss_candidate_x:
-    dec hl            ; Korrektur HL zurück auf Y
+    dec hl            
 
     .next_candidate:
     dec hl
@@ -622,3 +687,279 @@ scan_for_weapon_hit:
     
     xor a
     ret
+
+
+; ==============================================================================
+; AUTO-AIM LOGIC
+; ==============================================================================
+GetNearestEnemyDir:
+    ld a, [wPlayerDir]
+    ld [wTemp], a       
+    
+    ld a, 255           
+    ld b, a             
+
+    ld hl, wEnemyData
+    ld c, ENEMY_COUNT   
+
+.loop:
+    push bc             
+    push hl             
+
+    ld de, OFF_ENEMY_STATUS
+    add hl, de
+    ld a, [hl]
+    cp ENEMY_STATUS_DEAD
+    jp z, .next_enemy   
+
+    pop hl              
+    push hl             
+
+    ld a, [hli]         
+    ld e, a
+    ld a, [hli]         
+    ld d, a
+    
+    ld a, [wPlayerY]
+    sub e
+    ld e, a             
+    ld a, [wPlayerY+1]  
+    sbc d               
+
+    ld d, a             
+    
+    bit 7, d            
+    jr z, .dy_pos
+    ld a, e
+    cpl
+    inc a
+    ld e, a             
+    .dy_pos:
+
+    ld a, [hli]
+    ld l, [hl]          
+    ld h, a             
+    
+    ld a, [wPlayerX]
+    sub h
+    ld l, a             
+    ld a, [wPlayerX+1]  
+    sbc 0               
+    
+    bit 7, a            
+    jr z, .dx_pos
+    ld a, l
+    cpl
+    inc a
+    ld l, a             
+    .dx_pos:
+
+    ld a, e             
+    add l               
+    jr c, .next_enemy   
+
+    cp b                
+    jr nc, .next_enemy  
+
+    ld b, a             
+    
+    pop hl 
+    push hl
+    call CalcAngleToEnemy
+    ld [wTemp], a       
+
+    .next_enemy:
+    pop hl              
+    ld de, ENEMY_STRUCT_SIZE
+    add hl, de          
+    
+    pop bc              
+    dec c
+    jp nz, .loop
+
+    ld a, [wTemp]
+    ret
+
+
+CalcAngleToEnemy:
+    ld a, [hli]         
+    ld e, a
+    inc hl              
+    ld a, [wPlayerY]    
+    ld c, a             
+    ld a, e             
+    sub c               
+    ld e, a             
+    
+    ld a, [hli]         
+    ld c, a
+    ld a, [wPlayerX]
+    ld d, a
+    ld a, c
+    sub d               
+    ld c, a             
+    
+    ld a, e
+    bit 7, a
+    jr z, .abs_y_done
+    cpl
+    inc a
+    .abs_y_done:
+    ld d, a             
+    
+    ld a, c
+    bit 7, a
+    jr z, .abs_x_done
+    cpl
+    inc a
+    .abs_x_done:
+    ld h, a             
+
+    ld a, h
+    add a               
+    cp d
+    jr c, .vertical     
+
+    ld a, d
+    add a               
+    cp h
+    jr c, .horizontal   
+
+    jr .diagonal
+
+.vertical:
+    bit 7, e            
+    jr nz, .up          
+    ld a, DIR_DOWN
+    ret
+    .up:
+    ld a, DIR_UP
+    ret
+
+.horizontal:
+    bit 7, c            
+    jr nz, .left        
+    ld a, DIR_RIGHT
+    ret
+    .left:
+    ld a, DIR_LEFT
+    ret
+
+.diagonal:
+    bit 7, e            
+    jr nz, .diag_north
+    
+    bit 7, c            
+    jr nz, .dl
+    ld a, DIR_RIGHT_DOWN
+    ret
+    .dl:
+    ld a, DIR_LEFT_DOWN
+    ret
+
+    .diag_north:
+    bit 7, c            
+    jr nz, .ul
+    ld a, DIR_RIGHT_UP
+    ret
+    .ul:
+    ld a, DIR_LEFT_UP
+    ret
+
+
+; ==============================================================================
+; TILE DATA (1 PIXEL WIDTH)
+; ==============================================================================
+
+weapon_tiles_start:
+    ; --- TILE 7: Horizontal FULL (1px wide) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000 ; Center Row
+    dw `11111111 ; The Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 8: Vertical FULL (1px wide) ---
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+
+    ; --- TILE 9: Diagonal FULL (1px wide) ---
+    dw `10000000
+    dw `01000000
+    dw `00100000
+    dw `00010000
+    dw `00001000
+    dw `00000100
+    dw `00000010
+    dw `00000001
+    
+    ; --- TILE 10: Horizontal MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000 
+    dw `00111100 ; Shorter Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 11: Vertical MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Shorter height
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 12: Diagonal MEDIUM (Base+3) ---
+    dw `00000000
+    dw `00000000
+    dw `00100000
+    dw `00010000
+    dw `00001000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 13: Horizontal SMALL (Base+6) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00011000 ; Tiny Line (1px height)
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 14: Vertical SMALL (Base+6) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Tiny Line
+    dw `00010000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+    ; --- TILE 15: Diagonal SMALL (Base+6) ---
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00010000 ; Tiny Dot
+    dw `00000000
+    dw `00000000
+    dw `00000000
+    dw `00000000
+
+weapon_tiles_end:

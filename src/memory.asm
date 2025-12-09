@@ -67,10 +67,12 @@ wTitleTimer:      ds 1  ; Timer for flashing prompt in title screen
 SECTION "Weapon", WRAM0
 wWeaponCooldown:    ds 1      ; Timer until next attack possible
 wWeaponActive:      ds 1      ; 0 = Idle, 1 = Attacking
-wWeaponRange:       ds 1      ; Reach of sword in 2 pixel steps (Existing variable)
+wWeaponSpread:      ds 1      ; How many direction the weapon hits
 
 ; Swing Logic
 wWeaponTimer:       ds 1      ; Timer for the current animation step
 wWeaponStep:        ds 1      ; Current step index in the arc (0 to WEAPON_ARC_STEPS)
 wWeaponBaseDir:     ds 1      ; Snapshot: Which way was player facing when attack started?
 wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword this frame
+  
+wWeaponWidth:       ds 1      ; 0 = Normal, 1 = +Half, 2 = +Full, etc.
