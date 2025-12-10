@@ -1283,7 +1283,7 @@ enemy_tile_end:
 ; 3 = Move every 4th frame (Slow)
 EnemySpeedTable:
 ; =======================================================================================================    
-    db 6    ; Med (Wait 5 frames)
-    db 4    ; Fast
+    db 4    ; Med (Wait 5 frames)
+    db 3    ; Fast
     db 2    ; Turbo
-    db 8    ; Slow
+    db 6    ; Slow

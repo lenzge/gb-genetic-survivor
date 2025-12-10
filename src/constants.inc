@@ -48,7 +48,7 @@ DEF PLAYER_MOVE_ANIM_SPEED EQU 10  ; Animation speed (higher = slower)
 
 DEF PLAYER_DAMAGE   EQU 30
 
-DEF PLAYER_START_HP     EQU 100
+DEF PLAYER_START_HP     EQU 90 ; (0-180)
 DEF PLAYER_HITBOX_SIZE  EQU 5   ; Pixel distance for collision (1/2 width + buffer)
 DEF PLAYER_INV_TIME     EQU 60   ; 60 Frames = 1 second invincibility after hit
 
