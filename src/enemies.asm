@@ -137,17 +137,10 @@ SpawnSingleEnemy:
 
 ; --- INIT ENEMY HP (Current & Max) --------------------------------------------------------------------
 
-    ; Generate Random Max HP (32..255)
-    call Random8        ; 0..255
-    cp 32
-    jr nc, .hp_min_check
-    ld a, 32            ; Minimum 32
-    .hp_min_check:
-    
-    ld [de], a          ; Store as Current HP (Offset 6)
+    ; We init this to 0 for now, will be set when Gene 2 (Max HP) is generated
+    xor a
+    ld [de], a          ; Store 0 as Current HP (Offset 6)
     inc de
-    
-    ld c, a             ; Save Max HP in C for later
 
 
 ; --- INIT STATE TIMER ---------------------------------------------------------------------------------    
@@ -164,38 +157,91 @@ SpawnSingleEnemy:
     ld [de], a
     inc de
 
-; --- Gene 1: Speed (DELAY FRAMES) ---
-    ; NEW: Speed is now determined by table lookup
-    ; Random Index 0-3 maps to Wait Frames
-    ; 0 = Slowest
-    ; 3 = Fastest
+; --- POINT DISTRIBUTION SYSTEM (Total 8 Points) ---
+    ; Speed (0-3), HP (0-3), Damage (0-7)
+    ; Fair distribution 
     
-    ; --- Gene 1: Speed (TABLE LOOKUP) ---
-    ; Choose a random value from Speed table
+    ; 1. Speed Points (0-3)
+    call Random4
+    and 3
+    ld b, a     ; B = Speed Points
     
-    call Random4    
-    and 3           ; Limitiert to 0-3
+    ; 2. HP Points (0-3)
+    call Random4
+    and 3
+    ld c, a     ; C = HP Points
     
-    ; Calculate address: TableStart + Index
+    ; 3. Damage Points (Rest)
+    ld a, 8
+    sub b
+    sub c
+    ; Check for Overflow (if Speed+HP < 1, Damage > 7)
+    ; Max Damage is 7. If A=8 (Speed=0, HP=0), we fix it.
+    cp 8
+    jr nz, .dist_ok
+    
+    ; Fix: Damage=7, Speed=1
+    ld a, 7
+    inc b
+    
+    .dist_ok:
+    ; Save Damage Points on Stack (we need registers)
+    push af 
+
+
+; --- Gene 1: Speed (TABLE LOOKUP) ---
+    ; B contains Speed Points (0-3)
+    
+    push bc         ; Save Speed(B) and HP(C) Points!
+    
     ld hl, EnemySpeedTable
-    ld c, a         ; Load Index in C
-    ld b, 0         ; Set B to 0
-    add hl, bc      ; HL = HL + BC
+    ld a, b         ; Load Index
+    ld c, a         ; Save for addition
+    ld b, 0
+    add hl, bc      ; HL = Table + Index
     
-    ld a, [hl]      ; Load value from table into A
+    ld a, [hl]      ; Load Wait Frames
     
-    ld [de], a      ; Save enemy speed 
+    pop bc          ; Restore Speed(B) and HP(C) Points!
+    
+    ld [de], a      ; Store Speed
     inc de
 
     
 ; --- Gene 2: Max HP ---
-    ld a, c             ; Restore Max HP from C
-    ld [de], a          ; Store as Max HP (Offset 10)
+    ; C contains HP Points (0-3)
+    ; Formula: 128 + (Points * 32)
+    
+    ld a, c
+    sla a
+    sla a
+    sla a
+    sla a
+    sla a           ; A = Points * 32
+    add 128         ; Base HP
+    
+    ld [de], a      ; Store Max HP (Offset 10)
+
+    ; Update Current HP (Offset 6)
+    push hl
+    ld h, d
+    ld l, e
+    dec hl
+    dec hl
+    dec hl
+    dec hl
+    ld [hl], a      ; Store same value in Current HP
+    pop hl
+
     inc de
     
-; --- Gene 3: Damage  ---                  
-    call Random8
-    and 31              ; Keep only lower 5 Bits (0-31 damage)
+; --- Gene 3: Damage ---   
+    ; Pop Damage Points from Stack
+    pop af          ; A = Damage Points (0-7)
+    
+    ; Formula: Damage = 8 + Points (Range 8 - 15 (bzw. 10-15 because of distribution system))
+    add 8           ; Base Damage 8
+    
     ld [de], a
     inc de
     
