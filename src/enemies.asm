@@ -1,5 +1,3 @@
-
-
 SECTION "EnemyCode", ROM0
 
 
@@ -18,7 +16,18 @@ init_enemies:
 
     .init_loop:
     push bc             ; Save loop counter                 
+    call SpawnSingleEnemy ; Call the reusable spawn function
+    pop bc  ; Restore loop counter           
+    dec b   ; Decrement enemy counter
+    jp nz, .init_loop 
+    ret               
 
+
+; Spawns (or Respawns) a single enemy at the memory location DE
+; Input: DE = Pointer to Enemy Struct Start
+; Returns: DE = Pointer to NEXT Enemy Struct (Start + ENEMY_STRUCT_SIZE)
+SpawnSingleEnemy:
+; ======================================================================================================
 
 ; --- INIT Y-POSITION-----------------------------------------------------------------------------------
 
@@ -148,36 +157,36 @@ init_enemies:
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
+    ; TODO: Later a specialized mutation function will inject genes here
+
 ; --- Gene 0: AI Type ---
     call Random4 ; Random 0-15
     ld [de], a
     inc de
 
-; --- Gene 1: Speed ---
-    ; 0 = Fast (Every frame)
-    ; 1 = Medium (Every 2nd frame)
-    ; 3 = Slow (Every 4th frame)
-    call Random4 
-    and 3           ; Limit to 0-3
-    cp 3
-    jr z, .speed_slow
-    cp 2
-    jr z, .speed_medium
+; --- Gene 1: Speed (DELAY FRAMES) ---
+    ; NEW: Speed is now "Frames to wait"
+    ; 0 = Move every frame (Fast)
+    ; 1 = Move every 2nd frame
+    ; 3 = Move every 4th frame
     
-    ; Speed Fast (0)
-    xor a
-    jr .store_speed
-
-.speed_medium:
-    ld a, 1
-    jr .store_speed
-
-.speed_slow:
-    ld a, 3
-
-.store_speed:
-    ld [de], a
+    ; --- Gene 1: Speed (TABLE LOOKUP) ---
+    ; Choose a random value from Speed table
+    
+    call Random4    
+    and 3           ; Limitiert to 0-3
+    
+    ; Calculate address: TableStart + Index
+    ld hl, EnemySpeedTable
+    ld c, a         ; Load Index in C
+    ld b, 0         ; Set B to 0
+    add hl, bc      ; HL = HL + BC
+    
+    ld a, [hl]      ; Load value from table into A
+    
+    ld [de], a      ; Save enemy speed 
     inc de
+
     
 ; --- Gene 2: Max HP ---
     ld a, c             ; Restore Max HP from C
@@ -186,6 +195,7 @@ init_enemies:
     
 ; --- Gene 3: Damage  ---                  
     call Random8
+    and 31              ; Keep only lower 5 Bits (0-31 damage)
     ld [de], a
     inc de
     
@@ -204,19 +214,19 @@ init_enemies:
     ld [de], a
     inc de
 
+    ; --- Init Invincibility Timer (Offset 15) ---
+    ; NEW: Used for visual blinking and ignoring damage
+    xor a
+    ld [de], a  ; OFF_ENEMY_INV_TIMER set to 0
+    inc de
 
-; --- DECREMENT INIT LOOP ------------------------------------------------------------------------------
+    ; --- Init Move Timer (Offset 16) ---
+    ; Used to throttle movement speed
+    xor a
+    ld [de], a  ; OFF_ENEMY_MOVE_TIMER set to 0
+    inc de
 
-    ; till all enemies are initialized    
-
-    pop bc  ; Restore loop counter           
-    dec b   ; Decrement enemy counter
-
-    jp nz, .init_loop 
     ret
-
-; Now wEnemyData(DE) block looks like this --> Y-Pos(2bytes), X-Pos(2bytes), ErrorAccumulator(1byte), Genes(7bytes), Status(1bytes)
-
 
 
 
@@ -230,15 +240,28 @@ update_enemies:
     push bc                 ; Save Loop Counter
     push hl                 ; Push 1# Enemy Pointer
 
+    ; --- NEW: Update Invincibility Timer (Offset 15) ---
+    ; If the timer > 0, decrement it by 1
+    push hl                 
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc              ; Point to InvTimer
+    ld a, [hl]
+    and a                   ; Check if 0
+    jr z, .skip_inv_dec
+    dec [hl]                ; Decrement Timer
+    .skip_inv_dec:
+    pop hl
 
 ; --- Check HP (Offset 6) ---
     push hl                 ; Push 2# Enemy Pointer
     ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
     ld a, [hl]
-    pop hl                  ; Restore 2# Enemy Pointer
+    
     or a
-    jr z, .next_enemy       ; If HP == 0 (Dead), skip update
+    jr z, .handle_dead_enemy ; If HP == 0 (Dead), go to respawn logic
+    
+    pop hl                  ; Restore 2# Enemy Pointer (Logic expects stack clean)
 
 
 ; --- Get AI Type (Offset 7) ---
@@ -249,17 +272,50 @@ update_enemies:
     pop hl                  ; Restore 3# Enemy Pointer
     
     ; --- Dispatcher ---
-    ; Only check the last bit for now (2 AI Types implemented)
     and 1
-    cp 0                    ; Compares a with 0, zFlag set when a=0
+    cp 0                    
     call z, ai_chaser_update
 
     cp 1
     call z, ai_zigzag_update
 
+    jr .next_enemy_iteration
 
-    .next_enemy:
-    pop hl                  ; Restore any Enemy Pointer
+
+    ; --- RESPAWN LOGIC ---
+    .handle_dead_enemy:
+    ; Stack: [2# Enemy Ptr] [1# Enemy Ptr] [Loop Counter]
+    
+    ; HL points to HP (Offset 6)
+    inc hl                  ; Point to State/Timer (Offset 7)
+    
+    ld a, [hl]              ; Load Timer
+    dec a                   ; Decrement
+    ld [hl], a              ; Save Timer
+    
+    jr nz, .stay_dead       ; If not 0, wait
+    
+    ; --- TIME TO RESPAWN ---
+    ; Stack: [2#] [1#] [BC]
+    pop hl                  ; Pop 2# -> HL = Enemy Pointer Start
+    
+    ; Note: We do NOT push HL back. 
+    ; We have a copy [1#] still on the stack, which .next_enemy_iteration will use.
+    
+    ld d, h
+    ld e, l                 ; DE = Enemy Pointer
+    
+    call SpawnSingleEnemy   ; Respawns enemy
+    
+    jr .next_enemy_iteration
+    
+    .stay_dead:
+    pop hl                  ; Restore 2# (Clean stack)
+    
+    .next_enemy_iteration:
+    
+    ; --- Common Loop End ---
+    pop hl                  ; Restore 1# Enemy Pointer (Start)
     ld bc, ENEMY_STRUCT_SIZE
     add hl, bc              ; Advance to next enemy
     
@@ -270,7 +326,6 @@ update_enemies:
 
 
 
-
 ; AI TYPE 0: CHASER
 ; Moves straight towards the player using Bresenham
 ; Input: HL = Pointer to Enemy Struct (Start)
@@ -278,30 +333,37 @@ ai_chaser_update:
 ; ======================================================================================================
     ; HL points to Enemydata Start (Y Low)
 
-; --- SPEED CHECK ------------------------------------------------
-    push hl             ; Save Enemy Pointer
-    ld bc, OFF_ENEMY_STATE
+    ; --- SPEED CHECK (Throttle) ---
+    ; We check the Timer (Byte 16, formerly SubX)
+    ; If Timer > 0, we decrement and return (Skip Frame)
+    ; This improves performance significantly as we skip the math
+    
+    push hl                     ; Save Start Ptr
+    ld bc, OFF_ENEMY_MOVE_TIMER ; Using as Wait Timer
     add hl, bc
-    ld a, [hl]
-    inc a               ; Increment State
-    ld [hl], a          ; Store back
+    ld a, [hl]          ; Load Timer
     
-    ; --- SPEED CHECK ---
-    inc hl              ; Point to Gene Type
-    inc hl              ; Point to Gene Speed
-    ld b, [hl]          ; Load Speed Mask
+    and a               ; Check if 0
+    jr z, .reset_timer_and_move
     
-    pop hl              ; Restore Enemy Pointer (Start)
+    dec a               ; Timer > 0, decrement
+    ld [hl], a
+    pop hl              ; Restore Ptr
+    ret                 ; SKIP MOVEMENT THIS FRAME!
 
-    push af             ; Save State
-    and b               ; State & SpeedMask
-    jr z, .do_update    ; If 0, proceed
+    .reset_timer_and_move:
+    ; Reset Timer from Gene
+    ; Gene Speed is at Offset 9. From Offset 16 (HL) to 9 is -7.
+    push hl
+    ld bc, -7
+    add hl, bc
+    ld a, [hl]          ; Load Gene Speed (Wait Frames)
+    pop hl
+    ld [hl], a          ; Reset Timer
     
-    pop af              ; Restore State (cleanup stack)
-    ret                 ; Skip frame
+    pop hl              ; Restore Start Ptr for Logic
+    ; --- END SPEED CHECK ---
 
-.do_update:
-    pop af              ; Restore State
 
 ; --- Calc Signed Y Distance dy ---
     ld a, [hli]
@@ -415,7 +477,7 @@ ai_chaser_update:
 ; --- Calc X Move --------------------------------------------------------------------------------------    
     .dx_dominant:        
 
-    call apply_move_x   ; Move 1 step in X direction
+    call apply_move_x   ; Move 1 step in X direction (Simple Pixel)
     
 ; --- Add Error Accumulator to Distance ---    
     ; Error += abs(dy) (low byte C)
@@ -491,7 +553,32 @@ ai_zigzag_update:
 
     ; HL points to Enemydata Start (Y Low)
 
-; --- New Calculation only every 4 Frames ------------------------------------------------
+    push hl                     ; Save Start Ptr
+    ld bc, OFF_ENEMY_MOVE_TIMER ; Using as Wait Timer
+    add hl, bc
+    ld a, [hl]          ; Load Timer
+    
+    and a               ; Check if 0
+    jr z, .reset_timer_and_move
+    
+    dec a               ; Timer > 0, decrement
+    ld [hl], a
+    pop hl              ; Restore Ptr
+    ret                 ; SKIP MOVEMENT THIS FRAME!
+
+    .reset_timer_and_move:
+    ; Reset Timer from Gene
+    ; Gene Speed is at Offset 9. From Offset 16 (HL) to 9 is -7.
+    push hl
+    ld bc, -7
+    add hl, bc
+    ld a, [hl]          ; Load Gene Speed (Wait Frames)
+    pop hl
+    ld [hl], a          ; Reset Timer
+    
+    pop hl              ; Restore Start Ptr for Logic
+
+; --- New Calculation only every 16 Frames ------------------------------------------------
 
     push hl             ; Save Enemy Pointer
     ld bc, OFF_ENEMY_STATE
@@ -500,21 +587,10 @@ ai_zigzag_update:
     inc a               ; Increment State
     ld [hl], a          ; Store back
     
-    ; --- SPEED CHECK ---
-    inc hl              ; Point to Gene Type
-    inc hl              ; Point to Gene Speed
-    ld b, [hl]          ; Load Speed Mask
-    
     pop hl              ; Restore Enemy Pointer (Start)
 
-    push af             ; Save State
-    and b               ; State & SpeedMask
-    jr nz, .skip_frame  ; If != 0, skip frame
-    
-    pop af              ; Restore State
-
     and 15              ; Check State -> Change movement every 16 frames
-    jr z, .calculate    ; If 0, calculate new path
+    jp z, .calculate    ; If 0, calculate new path
 
 ; --- Move based on the last direction ------------------------------------------------
     .only_move:
@@ -535,13 +611,12 @@ ai_zigzag_update:
     jr z, .simple_down
     ret
 
-.skip_frame:
-    pop af              ; Clean stack (State)
-    ret
 
+    ; --- UPDATED SIMPLE MOVES FOR ZIGZAG (Pixel logic) ---
     .simple_right:
+    ; HL = Enemy Y Low, we need X
     inc hl
-    inc hl ; Point to X
+    inc hl          ; Point to X
     ld a, [hl]
     add 1
     ld [hli], a
@@ -552,7 +627,7 @@ ai_zigzag_update:
 
     .simple_left:
     inc hl
-    inc hl ; Point to X
+    inc hl
     ld a, [hl]
     sub 1
     ld [hli], a
@@ -572,7 +647,6 @@ ai_zigzag_update:
     ret
 
     .simple_up:
-    ; Y is at HL
     ld a, [hl]
     sub 1
     ld [hli], a
@@ -804,155 +878,127 @@ ai_zigzag_update:
     ret
 
 
-; --- Apply X Movement ---------------------------------------------------------------------------------    
+; --- Apply X Movement (SIMPLE PIXEL - FAST) ------------------------------------------------------    
 apply_move_x:
-    ; Check out signed dx (at SP+2)
+    ; Checks direction in Signed DX (SP+2)
+    ; Stack: [Ret] [Signed DX] [Signed DY] [Ret] [Enemy Ptr]
+    ; Index:   0        2           4        6        8
     
-    ; HL Stack: [Ret apply_move_x]
-    ;           [Signed dx]
-    ;           [Signed dy]
-    ;           [Ret ai_chaser_update]
-    ;           [Enemy Ptr]
-    ;           [Counter]
-    ; BC = abs(dy)
-    ; DE = abs(dx)
-
-    ld hl, sp+2         ; Put signed dx into HL
-    ld a, [hli]         ; Low
-    ld h, [hl]          ; High
-    bit 7, h            ; Check sign (Bit 7)
-    jr nz, .move_left   ; If sign negative=1 -> move left, else we continue with right
-    
-; --- Move Right ---
-    .move_right:
-    ; Get Enemy Ptr from stack (SP+8)
-    ld hl, sp+8
+    ld hl, sp+2         
     ld a, [hli]         
-    ld h, [hl]          ; Load High into H
-    ld l, a             ; Load Low into L
-
-    inc hl
-    inc hl              ; Point to X (because enemy data starts with Y)
+    ld h, [hl]          
+    bit 7, h            
+    jr nz, .move_left   
     
-    ld a, [hl]          ; Load X Low
-    add 1               ; Add 1 to X Low
-    ld [hli], a         ; Point to X High
-    ld a, [hl]          ; Load X High
-    adc 0               ; Add with carry if neccessary
-    ld [hl], a          ; Save
+    ; --- Move Right ---
+    .move_right:
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        
+        inc hl
+        inc hl          ; Point to X
+        ld a, [hl]
+        add 1
+        ld [hli], a
+        ld a, [hl]
+        adc 0
+        ld [hl], a
+        
+        ; Last Move
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        ld bc, OFF_ENEMY_LAST_MOVE
+        add hl, bc
+        ld [hl], DIR_RIGHT
+        ret
 
-    ; --- Add last move dircetion ---
-    ld hl, sp+8 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; HL = Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, DIR_RIGHT             ; Right = 0
-    ld [hl], a
-    ret                 ; Done!
-
-; --- Move Left ---    
+    ; --- Move Left ---    
     .move_left:
-    ld hl, sp+8
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-
-    inc hl
-    inc hl              ; Point to X (because enemy data starts with Y)
-    
-    ld a, [hl]
-    sub 1               ; Sub 1 from X Low
-    ld [hl+], a
-    ld a, [hl]
-    sbc 0               ; Sub with carry if neccessary
-    ld [hl], a
-
-    ; --- Add last move dircetion ---
-    ld hl, sp+8 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; HL = Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, DIR_LEFT             ; Left = 4
-    ld [hl], a
-    ret
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        
+        inc hl
+        inc hl          ; Point to X
+        ld a, [hl]
+        sub 1
+        ld [hli], a
+        ld a, [hl]
+        sbc 0
+        ld [hl], a
+        
+        ; Last Move
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        ld bc, OFF_ENEMY_LAST_MOVE
+        add hl, bc
+        ld [hl], DIR_LEFT
+        ret
 
 
-; --- Apply Y Movement ---------------------------------------------------------------------------------    
+; --- Apply Y Movement (SIMPLE PIXEL - FAST) ------------------------------------------------------    
 apply_move_y:
-    ; Check out signed dy (at SP+4)
-
-    ; HL Stack: [Ret apply_move_x]
-    ;           [Signed dx]
-    ;           [Signed dy]
-    ;           [Ret ai_chaser_update]
-    ;           [Enemy Ptr]
-    ;           [Counter]
-    ; BC = abs(dy)
-    ; DE = abs(dx)
-
+    ; Check Signed DY at SP+4
     ld hl, sp+4
     ld a, [hli]
     ld h, [hl]
     bit 7, h
     jr nz, .move_up
 
-; --- Move Down ---  
+    ; --- Move Down ---  
     .move_down:
-    ld hl, sp+8 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; No pointer changes neccessary because EnemyData starts with YBytes
-    ld a, [hl]
-    add 1
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    ; --- Add last move dircetion ---
-    ld hl, sp+8 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; HL = Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, DIR_DOWN             ; Down = 6
-    ld [hl], a
-    ret
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        
+        ld a, [hl]
+        add 1
+        ld [hli], a
+        ld a, [hl]
+        adc 0
+        ld [hl], a
+        
+        ; Last Move
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        ld bc, OFF_ENEMY_LAST_MOVE
+        add hl, bc
+        ld [hl], DIR_DOWN
+        ret
 
-; --- Move up ---
+    ; --- Move Up ---
     .move_up:
-    ld hl, sp+8
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; No pointer changes neccessary because EnemyData starts with YBytes
-    ld a, [hl]
-    sub 1
-    ld [hli], a
-    ld a, [hl]
-    sbc 0
-    ld [hl], a
-    ; --- Add last move dircetion ---
-    ld hl, sp+8 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; HL = Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, DIR_UP             ; Up = 2
-    ld [hl], a
-    ret
-
-
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        
+        ld a, [hl]
+        sub 1
+        ld [hli], a
+        ld a, [hl]
+        sbc 0
+        ld [hl], a
+        
+        ; Last Move
+        ld hl, sp+8
+        ld a, [hli]
+        ld h, [hl]
+        ld l, a
+        ld bc, OFF_ENEMY_LAST_MOVE
+        add hl, bc
+        ld [hl], DIR_UP
+        ret
 
 
 init_enemy_sprites:
@@ -1022,6 +1068,16 @@ draw_enemies:
                          
                             ; If alive, go on
 
+; --- NEW: BLINK LOGIC (Hit Flash) -----------------------------------------------------------------
+    ; Check if Invincibility Timer is active and blink
+    push hl                 
+    ld hl, OFF_ENEMY_INV_TIMER
+    add hl, de              ; DE = Current Enemy Struct
+    ld a, [hl]
+    pop hl
+
+    and %00000100           ; Check Bit 2 (Toggles every 4 frames)
+    jp nz, .hide_dead_enemy ; If bit set, temporarily hide sprite (Flicker effect)
 
 
 ;--- Enemy Y-Draw Location -----------------------------------------------------------------------------
@@ -1218,3 +1274,16 @@ enemy_tile:
     dw `00000000
     dw `00000000
 enemy_tile_end:
+
+
+
+; NEW: Speed = Frames to WAIT between moves
+; 0 = Move every frame (Fastest)
+; 1 = Move every 2nd frame
+; 3 = Move every 4th frame (Slow)
+EnemySpeedTable:
+; =======================================================================================================    
+    db 4    ; Med (Wait 5 frames)
+    db 3    ; Fast
+    db 2    ; Turbo
+    db 6    ; Slow

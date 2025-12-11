@@ -1,5 +1,3 @@
-
-
 SECTION "WeaponCode", ROM0
 
 
@@ -567,6 +565,17 @@ check_visual_collision:
     or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
+    ; --- NEW: Check Invincibility (iFrame) ---
+    push hl
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc
+    ld a, [hl]
+    pop hl
+
+    or a                ; Check if Timer > 0
+    jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
+
+    ; --- 2. Check OAM Overlap ---
     ld a, [de]          
     and a
     jp z, .next_enemy   
@@ -600,22 +609,42 @@ check_visual_collision:
     add hl, bc
     
     ld a, [hl]          ; Load Current HP
-    sub 1               ; TODO: Use PLAYER_DAMAGE constant here
+    sub PLAYER_DAMAGE
     jr nc, .no_underflow
     xor a               ; If Carry (Underflow), set to 0 (Saturation)
     
     .no_underflow:
     ld [hl], a          ; Store new HP
-    
     pop hl
 
-    ; 2. Check Death
-    or a                ; Check if 0
-    jr nz, .next_enemy  ; Wenn HP > 0, weiterleben
+    ; --- NEW: Set Invincibility Timer ---
+    ; If enemy is still alive, give him iFrames so the wave doesn't hit him 60x per second
+    or a                ; Check if HP == 0
+    jr z, .is_dead
+    
+    push hl
+    ld bc, OFF_ENEMY_INV_TIMER
+    add hl, bc
+    ld a, ENEMY_HIT_FRAMES  ; 10 Frames
+    ld [hl], a
+    pop hl
+    jr .next_enemy      ; Weiter zum nächsten Gegner
 
-    ; 3. Wenn HP == 0 -> Sprite sofort verstecken (im OAM)
+    .is_dead:
+
+    ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a
-    ld [de], a          
+    ld [de], a          ; Hide from OAM
+
+    ; --- Init Respawn Timer ---
+    ; HL points to wEnemyData Start here (because of the pop hl above)
+    push hl             ; Save HL (Start) needed for loop
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc          ; Go to Offset 7
+    ld a, ENEMY_RESPAWN_DELAY
+    ld [hl], a          ; Set timer
+    pop hl              ; Restore HL (Start)
+
 
     .next_enemy:
     ld bc, ENEMY_STRUCT_SIZE
@@ -690,21 +719,21 @@ scan_for_weapon_hit:
 
 
 ; ==============================================================================
-; AUTO-AIM LOGIC
+; AUTO-AIM LOGIC (FIXED FOR WRAPPING WORLD)
 ; ==============================================================================
 GetNearestEnemyDir:
     ld a, [wPlayerDir]
     ld [wTemp], a       
     
     ld a, 255           
-    ld b, a             
+    ld b, a             ; B = Min Distance (Start with Max)
 
     ld hl, wEnemyData
     ld c, ENEMY_COUNT   
 
 .loop:
-    push bc             
-    push hl             
+    push bc             ; Save MinDist (B) and Counter (C)
+    push hl             ; Save Enemy Ptr
 
     ld de, OFF_ENEMY_CURRENT_HP  
     add hl, de
@@ -712,68 +741,81 @@ GetNearestEnemyDir:
     or a                         
     jp z, .next_enemy
 
-    pop hl              
-    push hl             
+    pop hl              ; Restore Enemy Ptr -> HL
+    push hl             ; Save it back
 
-    ld a, [hli]         
+    ; =========================================================================
+    ; 8-BIT WRAPPING MATH FOR DISTANCE
+    ; We treat the world as a 256x256 Torus.
+    ; Distance = Abs(Enemy - Player) using 8-bit signed interpretation
+    ; =========================================================================
+
+    ; --- Y Calculation ---
+    ld a, [hli]         ; Y Low -> HL points to Y High
     ld e, a
-    ld a, [hli]         
+    inc hl              ; Skip Y High (High byte is irrelevant for wrapping distance)
+    
+    ld a, [wPlayerY]    ; PlayerY Low
+    sub e               ; Player - Enemy (Signed diff)
+    
+    ; Abs() on 8-bit signed
+    bit 7, a            
+    jr z, .dy_pos
+    cpl
+    inc a
+    .dy_pos:
+    ld e, a             ; E = Abs(dy) 8-bit
+
+    ; --- X Calculation ---
+    ; HL currently points to X Low
+    ld a, [hli]         ; X Low -> HL points to X High
     ld d, a
     
-    ld a, [wPlayerY]
-    sub e
-    ld e, a             
-    ld a, [wPlayerY+1]  
-    sbc d               
-
-    ld d, a             
-    
-    bit 7, d            
-    jr z, .dy_pos
-    ld a, e
-    cpl
-    inc a
-    ld e, a             
-    .dy_pos:
-
-    ld a, [hli]
-    ld l, [hl]          
-    ld h, a             
-    
     ld a, [wPlayerX]
-    sub h
-    ld l, a             
-    ld a, [wPlayerX+1]  
-    sbc 0               
+    sub d               ; Player - Enemy
     
+    ; Abs() on 8-bit signed
     bit 7, a            
     jr z, .dx_pos
-    ld a, l
     cpl
     inc a
-    ld l, a             
     .dx_pos:
+    ld d, a             ; D = Abs(dx) 8-bit
 
-    ld a, e             
-    add l               
-    jr c, .next_enemy   
 
+    ; --- Sum Distances (Low Bytes only) ---
+    ld a, e             ; Y Abs
+    add d               ; X Abs
+    jr c, .next_enemy   ; If carry, sum > 255. Skip.
+
+    ; --- Compare with Current Min (B) ---
     cp b                
-    jr nc, .next_enemy  
+    jr nc, .next_enemy  ; If A >= B, not closer.
 
-    ld b, a             
+    ; --- New Closest Found! ---
+    ld b, a             ; Update MinDist
     
-    pop hl 
-    push hl
+    ; Calc Angle (We must save B/C because CalcAngle destroys registers)
+    pop hl              ; Get EnemyPtr
+    push hl             ; Put it back
+    
+    push bc             ; Save Current MinDist & Counter
     call CalcAngleToEnemy
-    ld [wTemp], a       
+    ld [wTemp], a       ; Save Direction
+    pop bc              ; Restore
+    
+    ; Fall through to .next_enemy
 
     .next_enemy:
-    pop hl              
+    pop hl              ; Restore EnemyPtr
     ld de, ENEMY_STRUCT_SIZE
     add hl, de          
     
-    pop bc              
+    ; --- FIX: Restore Counter (C) but KEEP updated MinDist (B) ---
+    pop de              ; D = Old B, E = Old C
+    ld c, e             ; Restore C (Counter) from Stack
+    ; We ignore D (Old MinDist) and keep B (Current MinDist)
+    
     dec c
     jp nz, .loop
 
@@ -782,22 +824,25 @@ GetNearestEnemyDir:
 
 
 CalcAngleToEnemy:
-    ld a, [hli]         
+    ; HL points to Enemy Struct (Byte 0)
+    ld a, [hli]         ; Y Low
     ld e, a
-    inc hl              
-    ld a, [wPlayerY]    
+    inc hl              ; Skip Y High
+    
+    ld a, [wPlayerY]    ; Player Y Low
     ld c, a             
     ld a, e             
-    sub c               
-    ld e, a             
+    sub c               ; Enemy - Player
+    ld e, a             ; E = Signed dy
     
-    ld a, [hli]         
+    ld a, [hli]         ; X Low
     ld c, a
-    ld a, [wPlayerX]
+    
+    ld a, [wPlayerX]    ; Player X Low
     ld d, a
     ld a, c
-    sub d               
-    ld c, a             
+    sub d               ; Enemy - Player
+    ld c, a             ; C = Signed dx
     
     ld a, e
     bit 7, a
@@ -805,7 +850,7 @@ CalcAngleToEnemy:
     cpl
     inc a
     .abs_y_done:
-    ld d, a             
+    ld d, a             ; D = Abs(dy)
     
     ld a, c
     bit 7, a
@@ -813,7 +858,7 @@ CalcAngleToEnemy:
     cpl
     inc a
     .abs_x_done:
-    ld h, a             
+    ld h, a             ; H = Abs(dx)
 
     ld a, h
     add a               

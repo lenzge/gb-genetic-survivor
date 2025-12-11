@@ -1,4 +1,3 @@
-
 ; --- DISCLAIMER ---
 
 ; ds 1 = reserve 1 byte 
@@ -51,6 +50,14 @@ SECTION "Player", WRAM0[PLAYER_BASE]
 wPlayerY: ds 2      ; 16-bit world position Y (Low Byte, High Byte)
 wPlayerX: ds 2      ; 16-bit world position X
 wPlayerDir: ds 1    ; 0=Right, 1=RightUp, 2=Up, 3=LeftUp, 4=Left, 5=LeftDown, 6=Down, 7=RightDown
+
+; --- Player Timer (Replaces Sub-Pixels) ---
+wPlayerMoveTimer: ds 1 ; Countdown until next move (0 = move now)
+
+; --- Player Health & Status ---
+wPlayerHP:       ds 1      ; Health
+wPlayerMaxHP:    ds 1      ; Max HP
+wPlayerInvTimer: ds 1      ; If > 0, player has iFrame(invincibility)
 
 
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
