@@ -165,10 +165,10 @@ SpawnSingleEnemy:
     inc de
 
 ; --- Gene 1: Speed (DELAY FRAMES) ---
-    ; NEW: Speed is now "Frames to wait"
-    ; 0 = Move every frame (Fast)
-    ; 1 = Move every 2nd frame
-    ; 3 = Move every 4th frame
+    ; NEW: Speed is now determined by table lookup
+    ; Random Index 0-3 maps to Wait Frames
+    ; 0 = Slowest
+    ; 3 = Fastest
     
     ; --- Gene 1: Speed (TABLE LOOKUP) ---
     ; Choose a random value from Speed table
@@ -613,12 +613,13 @@ ai_zigzag_update:
 
 
     ; --- UPDATED SIMPLE MOVES FOR ZIGZAG (Pixel logic) ---
+    ; NEW: Move 2 Pixels to compensate for non-diagonal movement efficiency
     .simple_right:
     ; HL = Enemy Y Low, we need X
     inc hl
     inc hl          ; Point to X
     ld a, [hl]
-    add 1
+    add 2           ; Speed Boost: 2 Pixels
     ld [hli], a
     ld a, [hl]
     adc 0
@@ -629,7 +630,7 @@ ai_zigzag_update:
     inc hl
     inc hl
     ld a, [hl]
-    sub 1
+    sub 2           ; Speed Boost: 2 Pixels
     ld [hli], a
     ld a, [hl]
     sbc 0
@@ -639,7 +640,7 @@ ai_zigzag_update:
     .simple_down:
     ; Y is at HL
     ld a, [hl]
-    add 1
+    add 2           ; Speed Boost: 2 Pixels
     ld [hli], a
     ld a, [hl]
     adc 0
@@ -648,7 +649,7 @@ ai_zigzag_update:
 
     .simple_up:
     ld a, [hl]
-    sub 1
+    sub 2           ; Speed Boost: 2 Pixels
     ld [hli], a
     ld a, [hl]
     sbc 0
@@ -1278,12 +1279,12 @@ enemy_tile_end:
 
 
 ; NEW: Speed = Frames to WAIT between moves
-; 0 = Move every frame (Fastest)
-; 1 = Move every 2nd frame
-; 3 = Move every 4th frame (Slow)
+; Table maps Random Index (0-3) to Wait Frames
+; 0 -> Slowest (High wait time)
+; 3 -> Fastest (Low wait time)
 EnemySpeedTable:
 ; =======================================================================================================    
-    db 4    ; Med (Wait 5 frames)
-    db 3    ; Fast
-    db 2    ; Turbo
-    db 6    ; Slow
+    db 6    ; Index 0: Slowest
+    db 4    ; Index 1: Slow
+    db 3    ; Index 2: Fast    
+    db 2    ; Index 3: Fastest 
