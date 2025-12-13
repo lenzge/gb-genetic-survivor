@@ -34,6 +34,11 @@ wCurKeys: ds 1    ; Keys currently held down
 wNewKeys: ds 1    ; Keys pressed THIS frame (not held)
 
     
+; Genome data
+; ======================================================================================================
+SECTION "Genomes", WRAM0[GENOME_BASE]            ; Reserve memory block for all genomes
+wGenomeData: ds GENOME_COUNT * GENOME_STRUCT_SIZE
+
 
 ; Enemy data
 ; ======================================================================================================

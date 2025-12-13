@@ -150,115 +150,70 @@ SpawnSingleEnemy:
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
-    ; TODO: Later a specialized mutation function will inject genes here
-
-; --- Gene 0: AI Type ---
-    call Random4 ; Random 0-15
-    ld [de], a
-    inc de
-
-; --- POINT DISTRIBUTION SYSTEM (Total 8 Points) ---
-    ; Speed (0-3), HP (0-3), Damage (0-7)
-    ; Fair distribution 
+    ; NEW: Select a random genome from wGenomeData and copy it
     
-    ; 1. Speed Points (0-3)
+    ; 1. Select Random Genome Index (0 to GENOME_COUNT-1)
     call Random4
-    and 3
-    ld b, a     ; B = Speed Points
+    and 3               ; Limit to 0-3
+    cp GENOME_COUNT      ; Check if < GENOME_COUNT
+    jr c, .index_ok
+    xor a               ; If >= GENOME_COUNT (e.g. 3), set to 0
+    .index_ok:
     
-    ; 2. HP Points (0-3)
-    call Random4
-    and 3
-    ld c, a     ; C = HP Points
+    ; 2. Calculate Source Address (wGenomeData + Index * GENOME_STRUCT_SIZE)
+    ; We use a loop to be safe against changing GENOME_STRUCT_SIZE and to preserve DE
     
-    ; 3. Damage Points (Rest)
-    ld a, 8
-    sub b
-    sub c
-    ; Check for Overflow (if Speed+HP < 1, Damage > 7)
-    ; Max Damage is 7. If A=8 (Speed=0, HP=0), we fix it.
-    cp 8
-    jr nz, .dist_ok
+    push de             ; Save Enemy Pointer (Important! We need this later to write genes)
     
-    ; Fix: Damage=7, Speed=1
-    ld a, 7
-    inc b
+    ld hl, wGenomeData
     
-    .dist_ok:
-    ; Save Damage Points on Stack (we need registers)
-    push af 
-
-
-; --- Gene 1: Speed (TABLE LOOKUP) ---
-    ; B contains Speed Points (0-3)
+    ; A contains Index (0-3)
+    and a
+    jr z, .calc_done    ; If Index is 0, we are already at the start
     
-    push bc         ; Save Speed(B) and HP(C) Points!
+    ld b, a             ; Loop counter = Index
+    ld de, GENOME_STRUCT_SIZE 
     
-    ld hl, EnemySpeedTable
-    ld a, b         ; Load Index
-    ld c, a         ; Save for addition
-    ld b, 0
-    add hl, bc      ; HL = Table + Index
+.calc_loop:
+    add hl, de          ; HL += Struct Size
+    dec b
+    jr nz, .calc_loop
     
-    ld a, [hl]      ; Load Wait Frames
+.calc_done:
+    pop de              ; Restore Enemy Pointer
     
-    pop bc          ; Restore Speed(B) and HP(C) Points!
+    ; HL now points to the selected Genome Source
     
-    ld [de], a      ; Store Speed
+    ; 3. Copy 8 Genes to Enemy Struct (DE)
+    ; Genes are contiguous: Type, Speed, MaxHP, Damage, A, B, C, TileID
+    ld b, 8             ; Copy 8 Bytes
+    
+    .copy_genes:
+    ld a, [hli]         ; Load from Genome
+    ld [de], a          ; Store to Enemy
     inc de
-
+    dec b
+    jr nz, .copy_genes
     
-; --- Gene 2: Max HP ---
-    ; C contains HP Points (0-3)
-    ; Formula: 128 + (Points * 32)
+    ; 4. Sync Current HP (Offset 6) with Max HP (Offset 10)
+    ; DE is now at Offset 16 (Inv Timer). 
+    ; Max HP is at Offset 10 (DE - 6).
+    ; Current HP is at Offset 6 (DE - 10).
     
-    ld a, c
-    sla a
-    sla a
-    sla a
-    sla a
-    sla a           ; A = Points * 32
-    add 128         ; Base HP
+    push hl             ; Save Source Ptr (though not needed anymore)
     
-    ld [de], a      ; Store Max HP (Offset 10)
-
-    ; Update Current HP (Offset 6)
-    push hl
     ld h, d
-    ld l, e
-    dec hl
-    dec hl
-    dec hl
-    dec hl
-    ld [hl], a      ; Store same value in Current HP
-    pop hl
-
-    inc de
+    ld l, e             ; HL = DE (Offset 16)
     
-; --- Gene 3: Damage ---   
-    ; Pop Damage Points from Stack
-    pop af          ; A = Damage Points (0-7)
+    ld bc, -6
+    add hl, bc          ; HL = Offset 10 (Max HP)
+    ld a, [hl]          ; Load Max HP
     
-    ; Formula: Damage = 8 + Points (Range 8 - 15 (bzw. 10-15 because of distribution system))
-    add 8           ; Base Damage 8
+    ld bc, -4
+    add hl, bc          ; HL = Offset 6 (Current HP)
+    ld [hl], a          ; Store Max HP into Current HP
     
-    ld [de], a
-    inc de
-    
-    ; Gene 4: Param A (Offset 12)            
-    call Random8
-    ld [de], a
-    inc de
-
-    ; Gene 5: Param B (Offset 13)
-    call Random8
-    ld [de], a
-    inc de
-
-    ; Gene 6: Param C (Offset 14)
-    call Random8
-    ld [de], a
-    inc de
+    pop hl              ; Restore HL
 
     ; --- Init Invincibility Timer (Offset 15) ---
     ; NEW: Used for visual blinking and ignoring damage
@@ -278,6 +233,7 @@ SpawnSingleEnemy:
     inc de
     ld [de], a  ; High Byte
     inc de
+
 
     ret
 
@@ -429,9 +385,9 @@ ai_chaser_update:
 
     .reset_timer_and_move:
     ; Reset Timer from Gene
-    ; Gene Speed is at Offset 9. From Offset 16 (HL) to 9 is -7.
+    ; Gene Speed is at Offset 9. From Offset 17 (HL) to 9 is -8.
     push hl
-    ld bc, -7
+    ld bc, OFF_ENEMY_GENE_SPEED - OFF_ENEMY_MOVE_TIMER ; -8
     add hl, bc
     ld a, [hl]          ; Load Gene Speed (Wait Frames)
     pop hl
@@ -644,9 +600,9 @@ ai_zigzag_update:
 
     .reset_timer_and_move:
     ; Reset Timer from Gene
-    ; Gene Speed is at Offset 9. From Offset 16 (HL) to 9 is -7.
+    ; Gene Speed is at Offset 9. From Offset 17 (HL) to 9 is -8.
     push hl
-    ld bc, -7
+    ld bc, OFF_ENEMY_GENE_SPEED - OFF_ENEMY_MOVE_TIMER ; -8
     add hl, bc
     ld a, [hl]          ; Load Gene Speed (Wait Frames)
     pop hl
@@ -1264,8 +1220,26 @@ draw_enemies:
     ld a, c             
     ld [hli], a         ; Write Enemy ScreenX low to OAM
 
-    xor a             
+    ; --- Load Tile ID from Enemy Struct ---
+    ; DE is at Offset 3 (X High). Tile ID is at Offset 15.
+    ; Diff = 12.
+    push hl             ; Save OAM Ptr (HL)
+    ld h, d
+    ld l, e
+    ld bc, 12
+    add hl, bc          ; HL = Ptr to Tile ID
+    ld a, [hl]          ; Load Tile ID
+    
+    ; SAFETY: Ensure Tile ID is within valid range (0-2)
+    cp 3
+    jr c, .tile_ok
+    xor a               ; Default to Tile 0 if invalid
+    .tile_ok:
+    
+    pop hl              ; Restore OAM Ptr
+
     ld [hli], a         ; Write Tile ID to OAM             
+    xor a
     ld [hli], a         ; Write Attribute to OAM and increment hl to be ready for next enemy
     
     jr .advance_ptr
@@ -1340,6 +1314,8 @@ ret
 
 enemy_tile:
 ; =======================================================================================================
+    
+enemy_tile_1:
     dw `00033000
     dw `00322300
     dw `03222230
@@ -1348,17 +1324,25 @@ enemy_tile:
     dw `00033000
     dw `00000000
     dw `00000000
+
+enemy_tile_2:
+    dw `00022000
+    dw `00211200
+    dw `02111120
+    dw `02111120
+    dw `02111120
+    dw `02111120
+    dw `00211200
+    dw `00022000
+
+enemy_tile_3:
+    dw `00000000
+    dw `00000000
+    dw `00033000
+    dw `00322300
+    dw `03222230
+    dw `00322300
+    dw `03222230
+    dw `33333333
+
 enemy_tile_end:
-
-
-
-; NEW: Speed = Frames to WAIT between moves
-; Table maps Random Index (0-3) to Wait Frames
-; 0 -> Slowest (High wait time)
-; 3 -> Fastest (Low wait time)
-EnemySpeedTable:
-; =======================================================================================================    
-    db 6    ; Index 0: Slowest
-    db 4    ; Index 1: Slow
-    db 3    ; Index 2: Fast    
-    db 2    ; Index 3: Fastest 

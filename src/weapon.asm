@@ -525,16 +525,16 @@ WavePerpTable:
 ; WAVE STYLE TABLE (FIXED ORIENTATION)
 ; -------------------------------------------------------------
 WaveStyleTable:
-    ; ID 7 = Horizontal (-), ID 8 = Vertical (|), ID 9 = Diag (\)
+    ; ID 9 = Horizontal (-), ID 10 = Vertical (|), ID 11 = Diag (\)
     
-    db  8,              0                        ; 0 Right -> Use VERTICAL (8)
-    db  9,              0                        ; 1 RightUp
-    db  7,              0                        ; 2 Up    -> Use HORIZONTAL (7)
-    db  9,              OAMF_XFLIP               ; 3 LeftUp
-    db  8,              0                        ; 4 Left  -> Use VERTICAL (8)
-    db  9,              0                        ; 5 LeftDown
-    db  7,              0                        ; 6 Down  -> Use HORIZONTAL (7)
-    db  9,              OAMF_XFLIP               ; 7 RightDown
+    db  10,             0                        ; 0 Right -> Use VERTICAL (10)
+    db  11,             0                        ; 1 RightUp
+    db  9,              0                        ; 2 Up    -> Use HORIZONTAL (9)
+    db  11,             OAMF_XFLIP               ; 3 LeftUp
+    db  10,             0                        ; 4 Left  -> Use VERTICAL (10)
+    db  11,             0                        ; 5 LeftDown
+    db  9,              0                        ; 6 Down  -> Use HORIZONTAL (9)
+    db  11,             OAMF_XFLIP               ; 7 RightDown
 
 
 ; ================================================================

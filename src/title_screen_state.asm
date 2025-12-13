@@ -136,6 +136,17 @@ update_title_screen:
     
     ; --- Init Game when start is pressed --------------------------------------------------------------
     .start_pressed:
+    
+    ; --- Seed RNG ---
+    ld a, [rDIV]            ; Read hardware timer (increments 16384 times/sec)
+    ld b, a
+    ld a, [wTitleTimer]     ; Read our frame timer
+    xor b                   ; Mix them
+    ld [wRandomSeed], a     ; Seed the RNG
+    
+    ; --- Init Genomes ---
+    call init_genomes        ; Generate new random genomes for this run
+    
     call init_gameplay_state    ; Init Game
     
     ld a, STATE_GAMEPLAY        ; Change state
