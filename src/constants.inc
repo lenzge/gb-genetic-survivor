@@ -23,11 +23,14 @@ DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
 
 DEF OFF_ENEMY_INV_TIMER     EQU 15     ; Byte - If > 0 enemy is invicible and blinks
-    DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
+DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
 
 DEF OFF_ENEMY_MOVE_TIMER    EQU 16 ; Byte - Movement Wait Timer (Runtime)
 
-DEF ENEMY_STRUCT_SIZE       EQU 17 ; Total bytes per enemy in WRAM
+; --- Fitness Metrics ---
+DEF OFF_ENEMY_FIT           EQU 17 ; Word (2 Bytes) - Total Damage dealt to player +  Survival Time (approx. Seconds)
+
+DEF ENEMY_STRUCT_SIZE       EQU 29 ; Total bytes per enemy in WRAM
 
 
 ; Player data constants

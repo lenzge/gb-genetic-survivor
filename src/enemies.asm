@@ -272,6 +272,13 @@ SpawnSingleEnemy:
     ld [de], a  ; OFF_ENEMY_MOVE_TIMER set to 0
     inc de
 
+    ; --- Init Fitness Metrics ---
+    xor a
+    ld [de], a  ; Low Byte
+    inc de
+    ld [de], a  ; High Byte
+    inc de
+
     ret
 
 
@@ -306,11 +313,34 @@ update_enemies:
     
     or a
     jr z, .handle_dead_enemy ; If HP == 0 (Dead), go to respawn logic
+
+    ; Enemy is alive. Restore Base Pointer to work with other fields.
+    pop hl                  ; Restore 2# Enemy Pointer (Base Address)
+
+    ; --- UPDATE STATE TIMER (Frame Counter) ---
+    push hl                 ; Save Base
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc
+    inc [hl]                ; Increment State
+    ld a, [hl]              ; Load new state for check
+    pop hl                  ; Restore Base
+
+    ; --- UPDATE FITNESS BY TIME (Seconds Survived) ---
+    and 63                  ; Check every ~1 second (64 frames)
+    jr nz, .skip_fitness_time
     
-    pop hl                  ; Restore 2# Enemy Pointer (Logic expects stack clean)
+    push hl                 ; Save Base
+    ld bc, OFF_ENEMY_FIT
+    add hl, bc
+    inc [hl]                ; Increment Fitness by 1 each Seconds Survived
+    pop hl                  ; Restore Base
+    
+    .skip_fitness_time:
+    
+    ; HL is now Base Pointer again (ready for next steps)
 
 
-; --- Get AI Type (Offset 7) ---
+; --- Get AI Type (Offset 8) ---
     push hl                 ; Push 3# Enemy Pointer
     ld bc, OFF_ENEMY_GENE_TYPE
     add hl, bc
@@ -630,8 +660,6 @@ ai_zigzag_update:
     ld bc, OFF_ENEMY_STATE
     add hl, bc
     ld a, [hl]
-    inc a               ; Increment State
-    ld [hl], a          ; Store back
     
     pop hl              ; Restore Enemy Pointer (Start)
 
