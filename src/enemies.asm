@@ -154,10 +154,10 @@ SpawnSingleEnemy:
     
     ; 1. Select Random Genome Index (0 to GENOME_COUNT-1)
     call Random4
-    and 3               ; Limit to 0-3
+    and 3                ; Limit to 0-3
     cp GENOME_COUNT      ; Check if < GENOME_COUNT
     jr c, .index_ok
-    xor a               ; If >= GENOME_COUNT (e.g. 3), set to 0
+    xor a               ; If >= GENOME_COUNT (e.g. 3), set to 0 -> Genome 0 is more dominant!
     .index_ok:
     
     ; 2. Calculate Source Address (wGenomeData + Index * GENOME_STRUCT_SIZE)
@@ -195,27 +195,59 @@ SpawnSingleEnemy:
     dec b
     jr nz, .copy_genes
     
-    ; 4. Sync Current HP (Offset 6) with Max HP (Offset 10)
-    ; DE is now at Offset 16 (Inv Timer). 
-    ; Max HP is at Offset 10 (DE - 6).
-    ; Current HP is at Offset 6 (DE - 10).
+    ; --- NEW: Convert Raw Points to Game Values ---
+    ; DE is now at Offset 16 (Inv Timer).
+    ; We need to go back and fix Speed (Offset 9), MaxHP (Offset 10), Damage (Offset 11).
     
-    push hl             ; Save Source Ptr (though not needed anymore)
+    push hl             ; Save Source Ptr
     
+    ; --- Fix Speed (Offset 9) ---
+    ; DE - 7 = Offset 9
     ld h, d
-    ld l, e             ; HL = DE (Offset 16)
+    ld l, e
+    ld bc, -7
+    add hl, bc          ; HL = Ptr to Speed
+    ld a, [hl]          ; Load Raw Speed (0-3)
     
-    ld bc, -6
-    add hl, bc          ; HL = Offset 10 (Max HP)
+    ; Lookup Table
+    push hl             ; Save Ptr to Speed
+    ld hl, EnemySpeedTable
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, [hl]          ; Load Wait Frames
+    pop hl              ; Restore Ptr to Speed
+    ld [hl], a          ; Store Wait Frames
+    
+    ; --- Fix Max HP (Offset 10) ---
+    inc hl              ; HL -> Offset 10 (Max HP)
+    ld a, [hl]          ; Load Raw HP (0-3)
+    ; Formula: 128 + (Points * 32)
+    sla a
+    sla a
+    sla a
+    sla a
+    sla a               ; A = Points * 32
+    add 128             ; Base HP
+    ld [hl], a          ; Store Max HP
+    
+    ; --- Fix Damage (Offset 11) ---
+    inc hl              ; HL -> Offset 11 (Damage)
+    ld a, [hl]          ; Load Raw Damage (0-7)
+    add 8               ; Base Damage 8
+    ld [hl], a          ; Store Damage
+    
+    ; --- Sync Current HP (Offset 6) ---
+    ; HL is at Offset 11. Current HP is at Offset 6. Diff = -5.
+    dec hl              ; HL -> Offset 10 (Max HP)
     ld a, [hl]          ; Load Max HP
-    
     ld bc, -4
-    add hl, bc          ; HL = Offset 6 (Current HP)
-    ld [hl], a          ; Store Max HP into Current HP
+    add hl, bc          ; HL -> Offset 6 (Current HP)
+    ld [hl], a          ; Store Current HP
     
-    pop hl              ; Restore HL
-
-    ; --- Init Invincibility Timer (Offset 15) ---
+    pop hl              ; Restore Source Ptr
+    
+    ; --- Init Invincibility Timer (Offset 16) ---
     ; NEW: Used for visual blinking and ignoring damage
     xor a
     ld [de], a  ; OFF_ENEMY_INV_TIMER set to 0
@@ -236,6 +268,18 @@ SpawnSingleEnemy:
 
 
     ret
+
+
+; NEW: Speed = Frames to WAIT between moves
+; Table maps Random Index (0-3) to Wait Frames
+; 0 -> Slowest (High wait time)
+; 3 -> Fastest (Low wait time)
+EnemySpeedTable:
+; =======================================================================================================    
+    db 6    ; Index 0: Slowest (Wait 6 frames)
+    db 4    ; Index 1: Slow    (Wait 4 frames)
+    db 3    ; Index 2: Fast    (Wait 3 frames)
+    db 2    ; Index 3: Fastest (Wait 2 frames)
 
 
 
@@ -337,6 +381,76 @@ update_enemies:
     ld d, h
     ld e, l                 ; DE = Enemy Pointer
     
+    ; --- FITNESS PROPAGATION ---
+    push de                 ; Save Enemy Pointer
+    
+    ; 1. Get Tile ID (Genome Index)
+    ld bc, OFF_ENEMY_GENE_TILE
+    add hl, bc
+    ld a, [hl]              ; A = Tile ID (0, 1, 2)
+    
+    ; 2. Calculate Genome Address
+    ; HL = GENOME_BASE + (A * GENOME_STRUCT_SIZE)
+    ; GENOME_STRUCT_SIZE is 11.
+    ld l, a
+    ld h, 0                 ; HL = A
+    ld b, h
+    ld c, l                 ; BC = A
+    
+    ; Assembler trick for multiplication
+    add hl, hl              ; HL = 2*A
+    add hl, hl              ; HL = 4*A
+    add hl, bc              ; HL = 5*A
+    add hl, hl              ; HL = 10*A
+    add hl, bc              ; HL = 11*A
+    
+    ld bc, GENOME_BASE
+    add hl, bc              ; HL = Genome Pointer
+    
+    push hl                 ; Save Genome Pointer
+    
+    ; 3. Get Enemy Fitness
+    ; DE is Enemy Pointer (restored from stack effectively, but we have it in DE)
+    ; We need to read OFF_ENEMY_FIT from DE
+    ld hl, OFF_ENEMY_FIT
+    add hl, de
+    ld a, [hli]             ; Low Byte
+    ld b, a
+    ld c, [hl]              ; High Byte -> BC = Fitness
+    
+    pop hl                  ; Restore Genome Pointer
+    
+    ; 4. Check Fitness Count Limit
+    push hl                 ; Save Genome Pointer
+    ld de, OFF_GENOME_FITNESS_COUNT
+    add hl, de
+    ld a, [hl]
+    cp GENOME_FITNESS_MAX_COUNT
+    jr nc, .skip_fitness_add ; If Count >= Max, skip adding
+    
+    ; 5. Increment Fitness Count
+    inc [hl]
+    
+    pop hl                  ; Restore Genome Pointer
+    
+    ; 6. Add to Genome Fitness Sum
+    push hl                 ; Save Genome Pointer again
+    ld de, OFF_GENOME_FITNESS_SUM
+    add hl, de              ; HL points to Fitness Sum
+    
+    ld a, [hl]
+    add b
+    ld [hli], a             ; Store Low
+    
+    ld a, [hl]
+    adc c
+    ld [hl], a              ; Store High
+    
+    .skip_fitness_add:
+    pop hl                  ; Restore Genome Pointer
+    
+    pop de                  ; Restore Enemy Pointer for SpawnSingleEnemy
+
     call SpawnSingleEnemy   ; Respawns enemy
     
     jr .next_enemy_iteration

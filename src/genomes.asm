@@ -8,7 +8,7 @@ SECTION "GenomeCode", ROM0
 ; Output: None
 ; ======================================================================================================
 init_genomes:
-    ld de, wGenomeData      ; Start of Genome Data
+    ld de, wGenomeData       ; Start of Genome Data
     ld b, GENOME_COUNT       ; Loop Counter
 
 .genome_loop:
@@ -47,39 +47,19 @@ init_genomes:
     .dist_ok:
     push af                 ; Save Damage Points
 
-    ; --- Gene 1: Speed (TABLE LOOKUP) ---
-    push bc                 ; Save Speed(B) and HP(C)
-    
-    ld hl, EnemySpeedTable
-    ld a, b                 ; Load Index
-    ld c, a
-    ld b, 0
-    add hl, bc              ; HL = Table + Index
-    ld a, [hl]              ; Load Wait Frames
-    
-    pop bc                  ; Restore Speed(B) and HP(C)
-    
-    ld [de], a              ; Store Speed
+    ; --- Gene 1: Speed (RAW POINTS) ---
+    ld a, b                 ; Load Speed Points (0-3)
+    ld [de], a              ; Store Speed Points
     inc de                  ; DE -> Offset 2 (Max HP)
 
-    ; --- Gene 2: Max HP ---
-    ; Formula: 128 + (Points * 32)
-    ld a, c
-    sla a
-    sla a
-    sla a
-    sla a
-    sla a                   ; A = Points * 32
-    add 128                 ; Base HP
-    
-    ld [de], a              ; Store Max HP
+    ; --- Gene 2: Max HP (RAW POINTS) ---
+    ld a, c                 ; Load HP Points (0-3)
+    ld [de], a              ; Store HP Points
     inc de                  ; DE -> Offset 3 (Damage)
     
-    ; --- Gene 3: Damage ---   
-    pop af                  ; A = Damage Points
-    add 8                   ; Base Damage 8
-    
-    ld [de], a
+    ; --- Gene 3: Damage (RAW POINTS) ---   
+    pop af                  ; A = Damage Points (0-7)
+    ld [de], a              ; Store Damage Points
     inc de                  ; DE -> Offset 4 (Param A)
     
     ; --- Gene 4, 5, 6: Params ---
@@ -101,35 +81,23 @@ init_genomes:
     ; We want IDs 0, 1, 2.
     
     pop bc                  ; Restore Loop Counter
-    
+
     ld a, GENOME_COUNT
     sub b                   ; A = 3 - B (0, 1, 2)
     ; No shift needed for contiguous 8x8 tiles
     ld [de], a
-    inc de                  ; DE -> Offset 8 (Fitness Sum)
+    inc de                  ; DE -> Offset 8 (Fitness Count)
 
-    ; --- Init Fitness Data (Sum & Count) ---
+    ; --- Init Fitness Data (Count & Sum) ---
     xor a
+    ld [de], a              ; Count
+    inc de
     ld [de], a              ; Sum Low
     inc de
     ld [de], a              ; Sum High
-    inc de
-    ld [de], a              ; Count
     inc de                  ; DE -> Next Genome Start
 
     dec b
     jp nz, .genome_loop
     
     ret
-
-
-; NEW: Speed = Frames to WAIT between moves
-; Table maps Random Index (0-3) to Wait Frames
-; 0 -> Slowest (High wait time)
-; 3 -> Fastest (Low wait time)
-EnemySpeedTable:
-; =======================================================================================================    
-    db 6    ; Index 0: Slowest (Wait 6 frames)
-    db 4    ; Index 1: Slow    (Wait 4 frames)
-    db 3    ; Index 2: Fast    (Wait 3 frames)
-    db 2    ; Index 3: Fastest (Wait 2 frames)

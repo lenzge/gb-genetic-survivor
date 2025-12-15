@@ -13,8 +13,10 @@ DEF OFF_GENOME_GENE_A       EQU 4 ; Byte - Context Param A
 DEF OFF_GENOME_GENE_B       EQU 5 ; Byte - Context Param B
 DEF OFF_GENOME_GENE_C       EQU 6 ; Byte - Context Param C
 DEF OFF_GENOME_GENE_TILE    EQU 7 ; Byte - Tile ID to use for this genome
-DEF OFF_GENOME_FITNESS_SUM  EQU 8 ; Word (2 Bytes) - Total (and reduced) Fitness Score accumulated from spawned enemies
-DEF OFF_GENOME_FITNESS_COUNT EQU 10 ; Byte - Number of spawned enemies contributing to fitness score
+DEF OFF_GENOME_FITNESS_COUNT EQU 8 ; Byte - Number of spawned enemies contributing to fitness score
+DEF OFF_GENOME_FITNESS_SUM  EQU 9 ; Word (2 Bytes) - Total (and reduced) Fitness Score accumulated from spawned enemies
+
+DEF GENOME_FITNESS_MAX_COUNT EQU 16 ; Max number of enemies to evaluate per generation
 
 ; Enemy data constants
 ; ======================================================================================================
@@ -41,7 +43,7 @@ DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
 DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
 
-DEF OFF_ENEMY_INV_TIMER     EQU 16     ; Byte - If > 0 enemy is invicible and blinks
+DEF OFF_ENEMY_INV_TIMER     EQU 16 ; Byte - If > 0 enemy is invicible and blinks
 DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
 
 DEF OFF_ENEMY_MOVE_TIMER    EQU 17 ; Byte - Movement Wait Timer (Runtime)
