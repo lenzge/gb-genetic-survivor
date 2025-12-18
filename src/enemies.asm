@@ -293,6 +293,13 @@ EnemySpeedTable:
     db 3    ; Index 2: Fast    (Wait 3 frames)
     db 2    ; Index 3: Fastest (Wait 2 frames)
 
+    ;DEBUGGING
+InertiaMaskTable:
+    db 0    ; 0: No Inertia (Always update)
+    db 0    ; 1: 8 Frames
+    db 0   ; 2: 16 Frames
+    db 0   ; 3: 32 Frames
+
 
 
 
@@ -365,7 +372,7 @@ update_enemies:
     call z, ai_chaser_update
 
     cp 1
-    call z, ai_zigzag_update
+    call z, ai_chaser_update ;DEBUGGING ai_zigzag_update
 
     jr .next_enemy_iteration
 
@@ -522,7 +529,44 @@ ai_chaser_update:
     pop hl              ; Restore Start Ptr for Logic
     ; --- END SPEED CHECK ---
 
-
+    ; --- INERTIA CHECK (Gene A) ---
+    ; Gene A (0-3) determines how often we re-evaluate direction.
+    ; 0 = Always (0 frames)
+    ; 1 = 8 frames
+    ; 2 = 16 frames
+    ; 3 = 32 frames
+    
+    push hl             ; Save Start Ptr
+    
+    ; 1. Get Gene A
+    ld bc, OFF_ENEMY_GENE_A
+    add hl, bc
+    ld a, [hl]          ; A = Gene A (0-3)
+    
+    ; 2. Get Mask from Table
+    ld hl, InertiaMaskTable
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, [hl]          ; A = Mask
+    ld b, a             ; B = Mask
+    
+    ; 3. Check State & Mask
+    pop hl              ; Restore Start Ptr
+    push hl             ; Save again
+    ld de, OFF_ENEMY_STATE
+    add hl, de
+    ld a, [hl]          ; A = State
+    
+    and b               ; A = State & Mask
+    
+    pop hl              ; Restore Start Ptr
+    
+    jp nz, .continue_last_move ; If != 0, continue last move
+    
+    ; Else: Proceed to calculation
+    
+    
 ; --- Calc Signed Y Distance dy ---
     ld a, [hli]
     ld e, a             ; Enemy Y Low
@@ -637,6 +681,11 @@ ai_chaser_update:
 
     call apply_move_x   ; Move 1 step in X direction (Simple Pixel)
     
+    ; --- FIX: Check High Byte of dx ---
+    ld a, d
+    or a
+    jr nz, .ai_ret      ; If dx > 255, skip error accum
+
 ; --- Add Error Accumulator to Distance ---    
     ; Error += abs(dy) (low byte C)
     ; Get Error Accumulator byte from Enemy Ptr
@@ -676,6 +725,11 @@ ai_chaser_update:
     .dy_dominant:
     call apply_move_y
     
+    ; --- FIX: Check High Byte of dy ---
+    ld a, b
+    or a
+    jr nz, .ai_ret      ; If dy > 255, skip error accum
+
     ld hl, sp+6
     ld a, [hli]
     ld h, [hl]
@@ -700,6 +754,65 @@ ai_chaser_update:
 .ai_ret:
     pop hl ; Signed dx
     pop hl ; Signed dy
+    ret
+
+.continue_last_move:
+    ; HL = Enemy Pointer
+    push hl             ; Save Enemy Pointer
+    ld bc, OFF_ENEMY_LAST_MOVE
+    add hl, bc
+    ld a, [hl]
+    pop hl              ; Restore Enemy Pointer
+
+    cp DIR_RIGHT
+    jr z, .force_right
+    cp DIR_LEFT
+    jr z, .force_left
+    cp DIR_UP
+    jr z, .force_up
+    cp DIR_DOWN
+    jr z, .force_down
+    ret
+
+    .force_right:
+    inc hl
+    inc hl          ; Point to X
+    ld a, [hl]
+    add 1
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+    .force_left:
+    inc hl
+    inc hl          ; Point to X
+    ld a, [hl]
+    sub 1
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
+    ret
+
+    .force_down:
+    ; Y is at HL
+    ld a, [hl]
+    add 1
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    ret
+
+    .force_up:
+    ld a, [hl]
+    sub 1
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
     ret
 
 
@@ -736,16 +849,36 @@ ai_zigzag_update:
     
     pop hl              ; Restore Start Ptr for Logic
 
-; --- New Calculation only every 16 Frames ------------------------------------------------
+; --- New Calculation only every X Frames (Gene A) ------------------------------------------------
 
     push hl             ; Save Enemy Pointer
-    ld bc, OFF_ENEMY_STATE
+    
+    ; 1. Get Gene A
+    ld bc, OFF_ENEMY_GENE_A
     add hl, bc
+    ld a, [hl]          ; A = Gene A (0-3)
+    
+    ; 2. Get Mask from Table
+    push hl
+    ld hl, InertiaMaskTable
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, [hl]          ; A = Mask
+    ld b, a             ; B = Mask
+    pop hl
+    
+    ; 3. Check State & Mask
+    pop hl              ; Restore Enemy Pointer (Start)
+    push hl             ; Save again
+    
+    ld de, OFF_ENEMY_STATE
+    add hl, de
     ld a, [hl]
     
     pop hl              ; Restore Enemy Pointer (Start)
 
-    and 15              ; Check State -> Change movement every 16 frames
+    and b               ; Check State & Mask
     jp z, .calculate    ; If 0, calculate new path
 
 ; --- Move based on the last direction ------------------------------------------------
@@ -1044,6 +1177,11 @@ apply_move_x:
     ld hl, sp+2         
     ld a, [hli]         
     ld h, [hl]          
+    
+    ; --- FIX: Check for 0 ---
+    or h
+    ret z               ; If 0, do nothing
+
     bit 7, h            
     jr nz, .move_left   
     
@@ -1106,6 +1244,11 @@ apply_move_y:
     ld hl, sp+4
     ld a, [hli]
     ld h, [hl]
+    
+    ; --- FIX: Check for 0 ---
+    or h
+    ret z               ; If 0, do nothing
+
     bit 7, h
     jr nz, .move_up
 

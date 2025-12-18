@@ -63,15 +63,18 @@ init_genomes:
     inc de                  ; DE -> Offset 4 (Param A)
     
     ; --- Gene 4, 5, 6: Params ---
-    call Random8
+    call Random4
+    and 3
     ld [de], a
     inc de
     
-    call Random8
+    call Random4
+    and 3
     ld [de], a
     inc de
     
-    call Random8
+    call Random4
+    and 3
     ld [de], a
     inc de                  ; DE -> Offset 7 (Tile ID)
 
@@ -386,14 +389,25 @@ mutate_genome:
     ld h, 0
     add hl, de
     
-.get_param_delta:
-    call Random8
-    and 7
-    sub 4                   ; -4..3
-    jr z, .get_param_delta  ; Retry if 0 (ensure mutation happens)
+    ld a, [hl]              ; Load current value
     
-    add a, [hl]
-    ld [hl], a
+    ; Check bounds
+    and a                   ; Check if 0
+    jr z, .force_inc
+    cp 3                    ; Check if 3
+    jr z, .force_dec
+    
+    ; Randomly decide inc or dec
+    call Random4
+    bit 0, a
+    jr nz, .force_dec
+    
+.force_inc:
+    inc [hl]
+    jr .mutation_done
+
+.force_dec:
+    dec [hl]
     
 .mutation_done:
     ; --- 3. Reset Fitness ---
