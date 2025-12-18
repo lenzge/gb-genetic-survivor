@@ -157,11 +157,6 @@ init_gameplay_state:
     call init_enemy_sprites
 
 
-    ; --- Init Random Seed ---
-    ld a, [rDIV]        
-    ld [wRandomSeed], a 
-
-
     ; --- Set palettes ---
     ld a, %11100100         
     ld [rBGP], a            

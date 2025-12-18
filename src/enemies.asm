@@ -62,6 +62,12 @@ SpawnSingleEnemy:
 
 ; --- Add Random value (0 - 143) ---
     call Random8            ; Stores a random number 0..255 in A
+    
+    ; --- NEW: Mix in rDIV for extra entropy ---
+    ld b, a
+    ld a, [rDIV]
+    xor b
+    
     and %1000_1111          ; Limit to 0..143 
     ld c, a                 ; Save random number in C
 
@@ -96,6 +102,12 @@ SpawnSingleEnemy:
     ld h, a
 
     call Random8
+    
+    ; --- NEW: Mix in rDIV for extra entropy ---
+    ld b, a
+    ld a, [rDIV]
+    xor b
+    
     and %10011111           ; limit to 0..159
     ld c, a
 
@@ -595,7 +607,7 @@ ai_chaser_update:
     ld d, h
     ld e, l
     ; --> DE = abs(dx)
-    
+
 
 ; -----------------------
 ; HL Stack: [Signed dx]
@@ -887,7 +899,7 @@ ai_zigzag_update:
     ld d, h
     ld e, l
     ; --> DE = abs(dx)
-    
+
 
 ; -----------------------
 ; HL Stack: [Signed dx]
