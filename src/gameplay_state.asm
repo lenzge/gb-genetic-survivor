@@ -6,6 +6,10 @@ init_gameplay_state:
     
     call stop_lcd_safe  ; For safe VRAM access
 
+    ; --- Init Variables ---
+    xor a
+    ld [wKillCount], a      ; Reset Kill Counter
+
 
     ; --- Copy Tiles -----------------------------------------------------------------------------------
 

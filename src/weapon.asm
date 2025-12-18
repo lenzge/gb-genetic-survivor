@@ -632,6 +632,28 @@ check_visual_collision:
 
     .is_dead:
 
+    ; --- Count Kill ---
+    ld a, [wKillCount]
+    inc a
+    ld [wKillCount], a
+    
+    cp KILL_COUNT_GOAL
+    jr c, .skip_generation_reset
+    
+    ; --- GENERATION COMPLETE ---
+    call evaluate_generation
+    call mutate_genome
+    ; TODO: Add Level Up Logic Here (e.g. increase player stats, visual effect, etc.)
+    call init_enemies
+    
+    xor a
+    ld [wKillCount], a
+    
+    pop bc                  ; Restore Loop Counter
+    ret                     ; Abort loop and return
+    
+    .skip_generation_reset:
+
     ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a
     ld [de], a          ; Hide from OAM

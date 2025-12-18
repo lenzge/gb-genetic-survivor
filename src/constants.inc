@@ -16,7 +16,9 @@ DEF OFF_GENOME_GENE_TILE    EQU 7 ; Byte - Tile ID to use for this genome
 DEF OFF_GENOME_FITNESS_COUNT EQU 8 ; Byte - Number of spawned enemies contributing to fitness score
 DEF OFF_GENOME_FITNESS_SUM  EQU 9 ; Word (2 Bytes) - Total (and reduced) Fitness Score accumulated from spawned enemies
 
-DEF GENOME_FITNESS_MAX_COUNT EQU 16 ; Max number of enemies to evaluate per generation
+DEF GENOME_FITNESS_MAX_COUNT EQU 8 ; Max number of enemies to evaluate per generation
+
+DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
 
 ; Enemy data constants
 ; ======================================================================================================

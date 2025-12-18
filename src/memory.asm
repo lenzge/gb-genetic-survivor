@@ -24,6 +24,7 @@ SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
+wKillCount:     ds 1    ; Counter for killed enemies
 
 wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
 
