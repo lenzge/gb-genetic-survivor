@@ -592,12 +592,11 @@ ai_chaser_update:
     
     ld a, l         ; 2-Complement -> turn sign
     cpl
-    inc a
     ld l, a
     ld a, h
     cpl
-    adc 0
     ld h, a
+    inc hl
 
     .dy_pos:
     ld b, h
@@ -641,12 +640,11 @@ ai_chaser_update:
     jr z, .dx_pos
     ld a, l
     cpl
-    inc a
     ld l, a
     ld a, h
     cpl
-    adc 0
     ld h, a
+    inc hl
     .dx_pos:
     ld d, h
     ld e, l
@@ -702,8 +700,11 @@ ai_chaser_update:
     ld a, [hli]
     ld h, [hl]
     ld l, a
+    
+    push bc             ; Save BC (abs(dy))
     ld bc, OFF_ENEMY_ERROR
     add hl, bc
+    pop bc              ; Restore BC
     ; --> HL = Error Ptr
     
     ld a, [hl]          ; Load current Error Accumulator
@@ -734,8 +735,11 @@ ai_chaser_update:
     ld a, [hli]
     ld h, [hl]
     ld l, a
+    
+    push bc             ; Save BC (abs(dy))
     ld bc, OFF_ENEMY_ERROR
     add hl, bc
+    pop bc              ; Restore BC
     
     ld a, [hl]
     add e
@@ -973,12 +977,11 @@ ai_zigzag_update:
     
     ld a, l         ; 2-Complement -> turn sign
     cpl
-    inc a
     ld l, a
     ld a, h
     cpl
-    adc 0
     ld h, a
+    inc hl
 
     .dy_pos:
     ld b, h
@@ -1022,12 +1025,11 @@ ai_zigzag_update:
     jr z, .dx_pos
     ld a, l
     cpl
-    inc a
     ld l, a
     ld a, h
     cpl
-    adc 0
     ld h, a
+    inc hl
     .dx_pos:
     ld d, h
     ld e, l
