@@ -1,4 +1,6 @@
 /build/
 /ref/
+/.vscode/
+Makefile
 src/main.gb
 src/main.o
