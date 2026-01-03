@@ -23,7 +23,7 @@ DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
 ; Enemy data constants
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C200        ; Reserve memory block for all enemies
-DEF ENEMY_COUNT             EQU 15           ; Number of enemies (1 - 20)
+DEF ENEMY_COUNT             EQU 13           ; Number of enemies (1 - 20)
 DEF ENEMY_RESPAWN_DELAY     EQU 1            ; Frames to wait before respawn (60 = 1 sec)(can not be 0)
 
 ; --- Enemy Struct Layout ---
@@ -57,6 +57,8 @@ DEF OFF_ENEMY_TARGET_Y      EQU 20 ; Word (2 Bytes) - Buffered Target Y
 DEF OFF_ENEMY_TARGET_X      EQU 22 ; Word (2 Bytes) - Buffered Target X
 
 DEF ENEMY_STRUCT_SIZE       EQU 24 ; Total bytes per enemy in WRAM
+
+DEF AVOIDANCE_RADIUS       EQU 32  ; Pixel distance for avoidance behavior
 
 
 ; Player data constants

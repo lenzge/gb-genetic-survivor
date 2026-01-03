@@ -468,10 +468,10 @@ InertiaMaskTable:
 ; Defines how strongly enemies avoid each other (Lower Shift = Stronger)
 AvoidanceMaskTable:
 ; ======================================================================================================
-    db 0    ; 0: No Avoidance (Handled by check)
-    db 0    ; 1: Low Avoidance (Shift >> 2, 1/4)
-    db 0    ; 2: Medium Avoidance (Shift >> 1, 1/2)
-    db 0    ; 3: High Avoidance (Shift >> 0, 1/1)
+    db 0    ; 0: No Avoidance 0
+    db 8    ; 1: Low Avoidance 8
+    db 16   ; 2: Medium Avoidance 16
+    db 32   ; 3: High Avoidance 32
 
 
 
@@ -547,6 +547,22 @@ update_enemies:
 
     ; --- AVOIDANCE (Gene B) ---
     ; HL is at Offset 12 (Gene A)
+    
+    ; Get Gene B (Offset 13)
+    inc hl
+    ld a, [hl]
+    dec hl
+    
+    ; Lookup Magnitude
+    ld de, AvoidanceMaskTable
+    add a, e
+    ld e, a
+    ld a, 0
+    adc a, d
+    ld d, a
+    ld a, [de]
+    ld [wTemp], a       ; Save Magnitude to wTemp
+
     push hl             ; Save Ptr (Offset 12)
 
     ; 1. Find Next Enemy
@@ -611,16 +627,24 @@ update_enemies:
     jr nz, .y_neg
     
     ; Positive Diff (Next > Curr) -> Move UP
-    cp 32
+    cp AVOIDANCE_RADIUS
     jr nc, .check_x     ; > 32 -> Skip
-    ld c, -16           ; Move UP
+    
+    ; ld c, -Magnitude
+    ld a, [wTemp]       ; Load Magnitude
+    cpl
+    inc a
+    ld c, a
     jr .check_x
     
     .y_neg:
     ; Negative Diff (Next < Curr) -> Move DOWN
-    cp -32          ; 192
+    cp -AVOIDANCE_RADIUS          ; 192
     jr c, .check_x      ; < -32 -> Skip
-    ld c, 16            ; Move DOWN
+    
+    ; ld c, Magnitude
+    ld a, [wTemp]
+    ld c, a
     jr .check_x
     
     .y_abort:
@@ -650,16 +674,24 @@ update_enemies:
     jr nz, .x_neg
     
     ; Positive Diff (Next > Curr) -> Move LEFT
-    cp 32
+    cp AVOIDANCE_RADIUS
     jr nc, .apply_repulsion
-    ld b, -16           ; Move LEFT
+    
+    ; ld b, -Magnitude
+    ld a, [wTemp]
+    cpl
+    inc a
+    ld b, a
     jr .apply_repulsion
     
     .x_neg:
     ; Negative Diff (Next < Curr) -> Move RIGHT
-    cp -32          ; 192
+    cp -AVOIDANCE_RADIUS          ; 192
     jr c, .apply_repulsion
-    ld b, 16            ; Move RIGHT
+    
+    ; ld b, Magnitude
+    ld a, [wTemp]
+    ld b, a
     jr .apply_repulsion
     
     .x_abort:
@@ -704,6 +736,168 @@ update_enemies:
     .update_target_with_repulsion:
     ; --- UPDATE TARGET (With Repulsion) ---
     ; HL is currently at Offset 12. Target is at Offset 20.
+    
+    ; --- SWARMING LOGIC ---
+    ; If abs(Repulsion) > abs(PlayerDist) -> Disable Repulsion
+    ; HL is at Offset 12. Enemy Y is at Offset 0.
+    
+    push hl             ; Save HL (Offset 12)
+    push bc             ; Save Repulsion [B, C]
+    
+    ld de, -12
+    add hl, de          ; HL = Enemy Y (Offset 0)
+    
+    ; --- Check Y ---
+    ; Stack: [Repulsion BC] [HL]
+    ; We need to check C (Repulsion Y) vs Dist Y
+    
+    ld a, c
+    and a
+    jr z, .done_y     ; No repulsion, nothing to check
+    
+    ; Abs(Repulsion) -> D
+    bit 7, a
+    jr z, .abs_rep_y_2
+    cpl
+    inc a
+    .abs_rep_y_2:
+    ld d, a
+    
+    ; Abs(Dist) -> E
+    ld a, [wPlayerY+1]
+    ld b, a             ; B = Player High
+    ld a, [hl]          ; Enemy Low
+    inc hl
+    ld c, [hl]          ; Enemy High
+    dec hl
+    
+    ld a, b
+    cp c
+    jr nz, .done_y      ; High bytes differ -> Dist huge -> Keep Repulsion
+    
+    ld a, [wPlayerY]
+    sub [hl]
+    bit 7, a
+    jr z, .abs_dist_y_2
+    cpl
+    inc a
+    .abs_dist_y_2:
+    ld e, a
+    
+    ; If Repulsion (D) > Dist (E) -> Scale
+    ld a, d
+    cp e
+    jr c, .done_y       ; Repulsion < Dist -> Keep
+    ;jr z, .done_y       ; Equal -> Keep
+    
+    ; Scale Y Repulsion: New = Dist / 2 (with original sign)
+    pop bc              ; Restore BC to get sign
+    
+    ld a, e             ; A = Dist
+    srl a               ; A = Dist / 2
+    
+    bit 7, c            ; Check sign of original Repulsion
+    jr z, .set_pos_y
+    
+    ; Negative
+    cpl
+    inc a
+    ld c, a
+    jr .repush_y
+    
+    .set_pos_y:
+    ld c, a
+    
+    .repush_y:
+    push bc             ; Save back
+    
+    .done_y:
+    
+    ; --- Check X ---
+    ; Stack: [Repulsion BC] [HL]
+    ; Check B (Repulsion X) vs Dist X
+    ; We need to peek B from stack or restore it.
+    ; Let's peek. SP+0=C, SP+1=B
+    ld hl, sp+1
+    ld a, [hl]          ; A = Repulsion X
+    
+    and a
+    jr z, .done_x
+    
+    ; Abs(Repulsion) -> D
+    bit 7, a
+    jr z, .abs_rep_x_2
+    cpl
+    inc a
+    .abs_rep_x_2:
+    ld d, a
+    
+    ; Abs(Dist) -> E
+    ; Restore HL to Enemy X.
+    ; Stack: [BC] (2 bytes) [HL_saved] (2 bytes)
+    ; SP+0 = C, SP+1 = B
+    ; SP+2 = L_saved, SP+3 = H_saved
+    
+    ld hl, sp+2
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    
+    ld de, -10          ; Offset 12 - 10 = Offset 2 (X)
+    add hl, de
+    
+    ld a, [wPlayerX+1]
+    ld b, a
+    ld a, [hl]
+    inc hl
+    ld c, [hl]
+    dec hl
+    
+    ld a, b
+    cp c
+    jr nz, .done_x
+    
+    ld a, [wPlayerX]
+    sub [hl]
+    bit 7, a
+    jr z, .abs_dist_x_2
+    cpl
+    inc a
+    .abs_dist_x_2:
+    ld e, a
+    
+    ; If Repulsion (D) > Dist (E) -> Scale
+    ld a, d
+    cp e
+    jr c, .done_x
+    ;jr z, .done_x
+    
+    ; Scale X Repulsion: New = Dist / 2 (with original sign)
+    pop bc
+    
+    ld a, e             ; A = Dist
+    srl a               ; A = Dist / 2
+    
+    bit 7, b            ; Check sign of original Repulsion X
+    jr z, .set_pos_x
+    
+    ; Negative
+    cpl
+    inc a
+    ld b, a
+    jr .repush_x
+    
+    .set_pos_x:
+    ld b, a
+    
+    .repush_x:
+    push bc
+    
+    .done_x:
+    
+    pop bc              ; Restore modified Repulsion
+    pop hl              ; Restore HL (Offset 12)
+
     ld de, 8
     add hl, de          ; HL = Target Y Pointer
     ld d, h
