@@ -378,9 +378,23 @@ SpawnSingleEnemy:
     pop hl              ; Restore Ptr
     
     ld [hl], a          ; Store Mask
+
+    ; --- Fix Gene B (Offset 13) - Convert Index to Mask ---
+    inc hl              ; HL -> Offset 13 (Gene B)
+    ld a, [hl]          ; Load Index (0-3)
+
+    push hl             ; Save Ptr
+    ld hl, AvoidanceMaskTable
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, [hl]          ; Load Mask
+    pop hl              ; Restore Ptr
+    ld [hl], a          ; Store Mask
     
     ; --- Sync Current HP (Offset 6) ---
-    ; HL is at Offset 12 (Gene A). Current HP is at Offset 6.
+    ; HL is at Offset 13 (Gene B). Current HP is at Offset 6.
+    dec hl              ; HL -> Offset 12
     dec hl              ; HL -> Offset 11
     dec hl              ; HL -> Offset 10 (Max HP)
     ld a, [hl]          ; Load Max HP
@@ -441,12 +455,23 @@ EnemySpeedTable:
     db 3    ; Index 2: Fast    (Wait 3 frames)
     db 2    ; Index 3: Fastest (Wait 2 frames)
 
-    ;DEBUGGING
+; Table maps Gene A Index (0-3) to Inertia Mask
+; Defines how often Target Position is updated    
 InertiaMaskTable:
+; ======================================================================================================
     db 3    ; 0: No Inertia (Always update)
     db 31   ; 1: 8 Frames
     db 63   ; 2: 16 Frames
-    db 127   ; 3: 32 Frames
+    db 127  ; 3: 32 Frames
+
+; Table maps Gene B Index (0-3) to Avoidance Mask
+; Defines how strongly enemies avoid each other
+AvoidanceMaskTable:
+; ======================================================================================================
+    db 0    ; 0: No Avoidance
+    db 15   ; 1: Low Avoidance
+    db 31   ; 2: Medium Avoidance
+    db 63   ; 3: High Avoidance
 
 
 

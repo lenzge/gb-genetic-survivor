@@ -40,9 +40,9 @@ DEF OFF_ENEMY_GENE_TYPE     EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
 DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
-DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Context Param A (e.g. Aggro Range)
-DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
-DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
+DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Ineria
+DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Avoidance
+DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Alignment
 DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
 
 DEF OFF_ENEMY_INV_TIMER     EQU 16 ; Byte - If > 0 enemy is invicible and blinks
