@@ -450,28 +450,28 @@ SpawnSingleEnemy:
 ; 3 -> Fastest (Low wait time)
 EnemySpeedTable:
 ; =======================================================================================================    
-    db 6    ; Index 0: Slowest (Wait 6 frames)
-    db 4    ; Index 1: Slow    (Wait 4 frames)
+    db 3    ; Index 0: Slowest (Wait 6 frames)
+    db 3    ; Index 1: Slow    (Wait 4 frames)
     db 3    ; Index 2: Fast    (Wait 3 frames)
-    db 2    ; Index 3: Fastest (Wait 2 frames)
+    db 3    ; Index 3: Fastest (Wait 2 frames)
 
 ; Table maps Gene A Index (0-3) to Inertia Mask
 ; Defines how often Target Position is updated    
 InertiaMaskTable:
 ; ======================================================================================================
-    db 3    ; 0: No Inertia (Always update)
-    db 31   ; 1: 8 Frames
-    db 63   ; 2: 16 Frames
-    db 127  ; 3: 32 Frames
+    db 3    ; 0: 4 Frames
+    db 3   ; 1: 32 Frames
+    db 3   ; 2: 64 Frames
+    db 3  ; 3: 128 Frames
 
-; Table maps Gene B Index (0-3) to Avoidance Mask
-; Defines how strongly enemies avoid each other
+; Table maps Gene B Index (0-3) to Avoidance Shift Amount
+; Defines how strongly enemies avoid each other (Lower Shift = Stronger)
 AvoidanceMaskTable:
 ; ======================================================================================================
-    db 0    ; 0: No Avoidance
-    db 15   ; 1: Low Avoidance
-    db 31   ; 2: Medium Avoidance
-    db 63   ; 3: High Avoidance
+    db 0    ; 0: No Avoidance (Handled by check)
+    db 0    ; 1: Low Avoidance (Shift >> 2, 1/4)
+    db 0    ; 2: Medium Avoidance (Shift >> 1, 1/2)
+    db 0    ; 3: High Avoidance (Shift >> 0, 1/1)
 
 
 
@@ -504,7 +504,7 @@ update_enemies:
     ld a, [hl]
     
     or a
-    jr z, .handle_dead_enemy ; If HP == 0 (Dead), go to respawn logic
+    jp z, .handle_dead_enemy ; If HP == 0 (Dead), go to respawn logic
 
     ; Enemy is alive. Restore Base Pointer to work with other fields.
     pop hl                  ; Restore 2# Enemy Pointer (Base Address)
@@ -542,17 +542,146 @@ update_enemies:
     add hl, bc
     
     ; 3. Check Mask
-    and [hl]                ; A = State & Mask (Direct memory AND)
-    jr nz, .skip_target_update_pop
+    ;and [hl]                ; A = State & Mask (Direct memory AND)
+    ;jp nz, .skip_target_update_pop
 
-    ; --- UPDATE TARGET (If Result is 0) ---
-    ; HL is currently at Offset 12. Target is at Offset 20.
-    ld bc, OFF_ENEMY_TARGET_Y - OFF_ENEMY_GENE_A ; 8
-    add hl, bc
+    ; --- AVOIDANCE (Gene B) ---
+    ; HL is at Offset 12 (Gene A)
+    push hl             ; Save Ptr (Offset 12)
+
+    ; 1. Find Next Enemy
+    ld bc, -12
+    add hl, bc          ; HL = Current Base
+    ld bc, ENEMY_STRUCT_SIZE
+    add hl, bc          ; HL = Next Enemy Base
+    
+    ; Wrap-around Check
+    ld a, h
+    cp HIGH(wEnemyData + ENEMY_COUNT * ENEMY_STRUCT_SIZE)
+    jr c, .next_ok
+    jr nz, .wrap
+    ld a, l
+    cp LOW(wEnemyData + ENEMY_COUNT * ENEMY_STRUCT_SIZE)
+    jr c, .next_ok
+    .wrap:
+    ld hl, wEnemyData
+    .next_ok:
+    
     ld d, h
-    ld e, l                 ; DE = Target Y Pointer
+    ld e, l             ; DE = Next Enemy Base
+    
+    ; 2. Check Next HP (Offset 6)
+    ld bc, OFF_ENEMY_CURRENT_HP
+    add hl, bc
+    ld a, [hl]
+    and a
+    jr z, .skip_avoidance_calc ; If Dead, no avoidance
+    
+    ; 3. Setup Pointers
+    ; Stack: [Ptr Offset 12]
+    ld hl, sp+0
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a             ; HL = Ptr Offset 12
+    ld bc, -12
+    add hl, bc          ; HL = Current Base (Offset 0)
+    ; DE = Next Enemy Base (Offset 0)
+    
+    ld b, 0             ; Repulsion X
+    ld c, 0             ; Repulsion Y
+    
+    ; --- Check Y Distance ---
+    ld a, [de]          ; Next Y Low
+    sub [hl]            ; A = Next - Curr
+    
+    ; Check High Byte equality
+    push af             ; Save Diff
+    inc de
+    inc hl
+    ld a, [de]
+    cp [hl]
+    inc de
+    inc hl
+    jr nz, .y_abort      ; High bytes differ -> Skip
+    
+    pop af              ; Restore Diff
+    
+    ; Check Range [-32, 32]
+    bit 7, a
+    jr nz, .y_neg
+    
+    ; Positive Diff (Next > Curr) -> Move UP
+    cp 32
+    jr nc, .check_x     ; > 32 -> Skip
+    ld c, -16           ; Move UP
+    jr .check_x
+    
+    .y_neg:
+    ; Negative Diff (Next < Curr) -> Move DOWN
+    cp -32          ; 192
+    jr c, .check_x      ; < -32 -> Skip
+    ld c, 16            ; Move DOWN
+    jr .check_x
+    
+    .y_abort:
+    pop af              ; Restore stack from push af
+    
+    .check_x:
+    ; HL is at Offset 2 (X Low)
+    ; DE is at Offset 2 (X Low)
+    
+    ld a, [de]          ; Next X Low
+    sub [hl]            ; A = Next - Curr
+    
+    ; Check High Byte equality
+    push af             ; Save Diff
+    inc de
+    inc hl
+    ld a, [de]
+    cp [hl]
+    inc de
+    inc hl
+    jr nz, .x_abort      ; High bytes differ -> Skip
+    
+    pop af              ; Restore Diff
+    
+    ; Check Range [-32, 32]
+    bit 7, a
+    jr nz, .x_neg
+    
+    ; Positive Diff (Next > Curr) -> Move LEFT
+    cp 32
+    jr nc, .apply_repulsion
+    ld b, -16           ; Move LEFT
+    jr .apply_repulsion
+    
+    .x_neg:
+    ; Negative Diff (Next < Curr) -> Move RIGHT
+    cp -32          ; 192
+    jr c, .apply_repulsion
+    ld b, 16            ; Move RIGHT
+    jr .apply_repulsion
+    
+    .x_abort:
+    pop af              ; Restore stack from push af
+    
+    .apply_repulsion:
+    ; B = Repulsion X, C = Repulsion Y
+    
+    pop hl              ; Restore Ptr (Offset 12)
+    jr .update_target_with_repulsion
 
-    ; Copy Player Y (Direct load from global wPlayerY)
+    .skip_avoidance_calc:
+    pop hl              ; Restore Ptr (Offset 12)
+    
+    ; --- UPDATE TARGET (No Repulsion) ---
+    ; HL is currently at Offset 12. Target is at Offset 20.
+    ld bc, 8
+    add hl, bc          ; HL = Target Y Pointer
+    ld d, h
+    ld e, l             ; DE = Target Y Pointer
+
+    ; Copy Player Y
     ld hl, wPlayerY
     ld a, [hli]
     ld [de], a
@@ -568,7 +697,48 @@ update_enemies:
     inc de
     ld a, [hl]
     ld [de], a
+    
+    jp .skip_target_update_pop
+
+
+    .update_target_with_repulsion:
+    ; --- UPDATE TARGET (With Repulsion) ---
+    ; HL is currently at Offset 12. Target is at Offset 20.
+    ld de, 8
+    add hl, de          ; HL = Target Y Pointer
+    ld d, h
+    ld e, l             ; DE = Target Y Pointer
+
+    ; Copy Player Y + Repulsion Y (C)
+    ld hl, wPlayerY
+    ld a, [hli]
+    add c
+    ld [de], a
     inc de
+    ld a, [hl]
+    adc 0
+    bit 7, c            ; Check sign of Repulsion
+    jr z, .pos_y_add
+    dec a               ; Sign extend negative
+    .pos_y_add:
+    ld [de], a
+    inc de
+
+    ; Copy Player X + Repulsion X (B)
+    ld hl, wPlayerX
+    ld a, [hli]
+    add b
+    ld [de], a
+    inc de
+    ld a, [hl]
+    adc 0
+    bit 7, b            ; Check sign of Repulsion
+    jr z, .pos_x_add
+    dec a               ; Sign extend negative
+    .pos_x_add:
+    ld [de], a
+    
+    jp .skip_target_update_pop
 
     .skip_target_update_pop:
     pop hl                  ; Restore Base Pointer
