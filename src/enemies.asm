@@ -469,9 +469,9 @@ InertiaMaskTable:
 AvoidanceMaskTable:
 ; ======================================================================================================
     db 0    ; 0: No Avoidance 0
-    db 8    ; 1: Low Avoidance 8
-    db 16   ; 2: Medium Avoidance 16
-    db 32   ; 3: High Avoidance 32
+    db 8   ; 1: Low Avoidance 8
+    db 16  ; 2: Medium Avoidance 16
+    db 32  ; 3: High Avoidance 32
 
 
 
@@ -554,13 +554,6 @@ update_enemies:
     dec hl
     
     ; Lookup Magnitude
-    ld de, AvoidanceMaskTable
-    add a, e
-    ld e, a
-    ld a, 0
-    adc a, d
-    ld d, a
-    ld a, [de]
     ld [wTemp], a       ; Save Magnitude to wTemp
 
     push hl             ; Save Ptr (Offset 12)
@@ -1158,6 +1151,8 @@ ai_chaser_update:
     sbc b
     ld b, a             ; Store High Result in B (temp)
     ; BC = Signed DX
+    
+   
     
     push bc             ; Push Signed DX [Stack+0]
     
