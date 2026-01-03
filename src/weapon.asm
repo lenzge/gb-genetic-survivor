@@ -132,11 +132,29 @@ draw_weapon:
     call draw_single_wave
 
     .done:
+    ; --- NEW: Calculate Sprite Count ---
+    ; HL points to next free slot. Start was _OAMRAM + 80.
+    ; Count = (HL - (_OAMRAM + 80)) / 4
+    
+    push hl
+    ld de, -(_OAMRAM + 80)
+    add hl, de          ; HL = Byte Offset
+    srl h
+    rr l                ; / 2
+    srl h
+    rr l                ; / 4
+    ld a, l
+    ld [wWeaponSpriteCount], a
+    pop hl
+    
     ret
 
 ; --- HIDE LOGIC ---
     ; Delete OAM Slots of weapon
     .hide_weapon:
+    xor a
+    ld [wWeaponSpriteCount], a  ; Reset count
+    
     ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
     ld b, 20                  ; Delete 20 sprites (safety buffer)
     xor a
@@ -575,7 +593,36 @@ check_visual_collision:
     or a                ; Check if Timer > 0
     jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
 
-    ; --- 2. Check OAM Overlap ---
+    ; --- 2. BROAD PHASE CHECK (Range Optimization) ---
+    ; Only check detailed collision if enemy is close to player
+    ; Player is always at PLAYER_RENDER_Y/X (84, 84)
+    ; Max Weapon Range is ~30-40 pixels
+    
+    ld a, [de]          ; Load Enemy Screen Y
+    sub PLAYER_RENDER_Y
+    bit 7, a            ; Check sign (abs)
+    jr z, .y_pos
+    cpl
+    inc a
+    .y_pos:
+    cp 45               ; Safe Range (MaxDist 25 + Width + Buffer)
+    jr nc, .next_enemy  ; Too far Y -> Skip
+    
+    inc de
+    ld a, [de]          ; Load Enemy Screen X
+    dec de              ; Restore DE to Y
+    
+    sub PLAYER_RENDER_X
+    bit 7, a
+    jr z, .x_pos
+    cpl
+    inc a
+    .x_pos:
+    cp 45               ; Safe Range
+    jr nc, .next_enemy  ; Too far X -> Skip
+
+
+    ; --- 3. Check OAM Overlap (Detailed) ---
     ld a, [de]          
     and a
     jp z, .next_enemy   
@@ -685,7 +732,13 @@ check_visual_collision:
 
 scan_for_weapon_hit:
     ld hl, _OAMRAM + (20 * 4) 
-    ld e, 20                  
+    
+    ; Optimization: Use calculated sprite count
+    ld a, [wWeaponSpriteCount]
+    and a
+    ret z               ; If 0 sprites, no hit possible
+    
+    ld e, a             ; Loop Counter
 
     .search_loop:
     inc hl

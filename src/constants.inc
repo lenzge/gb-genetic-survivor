@@ -53,7 +53,10 @@ DEF OFF_ENEMY_MOVE_TIMER    EQU 17 ; Byte - Movement Wait Timer (Runtime)
 ; --- Fitness Metrics ---
 DEF OFF_ENEMY_FIT           EQU 18 ; Word (2 Bytes) - Total Damage dealt to player +  Survival Time (approx. Seconds)
 
-DEF ENEMY_STRUCT_SIZE       EQU 20 ; Total bytes per enemy in WRAM
+DEF OFF_ENEMY_TARGET_Y      EQU 20 ; Word (2 Bytes) - Buffered Target Y
+DEF OFF_ENEMY_TARGET_X      EQU 22 ; Word (2 Bytes) - Buffered Target X
+
+DEF ENEMY_STRUCT_SIZE       EQU 24 ; Total bytes per enemy in WRAM
 
 
 ; Player data constants

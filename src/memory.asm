@@ -89,3 +89,4 @@ wWeaponBaseDir:     ds 1      ; Snapshot: Which way was player facing when attac
 wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword this frame
   
 wWeaponWidth:       ds 1      ; 0 = Normal, 1 = +Half, 2 = +Full, etc.
+wWeaponSpriteCount: ds 1      ; Number of active weapon sprites (for collision optimization)
