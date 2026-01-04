@@ -1969,9 +1969,34 @@ draw_enemies:
     jr c, .tile_ok
     xor a               ; Default to Tile 0 if invalid
     .tile_ok:
+    ld [wTemp], a             ; Save Base Tile ID in B for animation
     
-    ld [hli], a         ; Write Tile ID to OAM             
-    xor a
+    ; --- ANIMATION LOGIC ---
+    push hl             ; Save OAM Pointer
+    
+    ld h, d
+    ld l, e
+    ld bc, OFF_ENEMY_STATE - OFF_ENEMY_GENE_TILE ; -8
+    add hl, bc          ; HL = Address of State
+    ld a, [hl]          ; Load State Timer
+    
+    pop hl              ; Restore OAM Pointer
+
+    and %00010000       ; Check Bit 4 (Toggle every 16 frames)
+    jr z, .frame_1
+    
+    ; Frame 2
+    ld a, [wTemp]
+    add a, GENOME_COUNT
+    jr .write_tile
+    
+.frame_1:
+    ld a, [wTemp]             ; Base
+    
+.write_tile:
+    ld [hli], a         ; Write Tile ID
+    
+    xor a               ; Clear Attributes
     ld [hli], a         ; Write Attribute to OAM and increment hl to be ready for next enemy
     
     ; --- Advance DE to next enemy ---
@@ -2049,7 +2074,7 @@ enemy_tile:
 ; =======================================================================================================
     
 enemy_tile_1:
-    ; === Blob ===
+    ; === Blob Frame 1 ===
     dw `00000000
     dw `00033300
     dw `00311130
@@ -2060,7 +2085,7 @@ enemy_tile_1:
     dw `03333330
 
 enemy_tile_2:
-    ; === Bat ===
+    ; === Bat Frame 1 ===
     dw `00000000
     dw `30000030 
     dw `33000033
@@ -2071,7 +2096,7 @@ enemy_tile_2:
     dw `00000000
 
 enemy_tile_3:
-    ; === Insect ===
+    ; === Insect Frame 1 ===
     dw `00333300 
     dw `33000033 
     dw `33000033 
@@ -2080,6 +2105,40 @@ enemy_tile_3:
     dw `33111133 
     dw `30333303 
     dw `30000003
+
+enemy_tile_1_b:
+    ; === Blob Frame 2 ===
+    dw `00000000
+    dw `00000000
+    dw `00033300
+    dw `00311130
+    dw `03101030
+    dw `31131313
+    dw `31111113
+    dw `03333330
+
+enemy_tile_2_b:
+    ; === Bat Frame 2 ===
+    dw `00000000
+    dw `03300003 
+    dw `33000033
+    dw `03322330
+    dw `00322300  
+    dw `00322300
+    dw `00033000
+    dw `00000000
+
+enemy_tile_3_b:
+    ; === Insect Frame 2 ===
+    dw `00333300 
+    dw `33000033 
+    dw `33000033 
+    dw `33333333 
+    dw `03111130 
+    dw `33111133 
+    dw `03333330
+    dw `03000030
+
 enemy_tile_end:
 
 enemy_tile_4:

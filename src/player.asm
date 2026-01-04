@@ -5,7 +5,7 @@ init_player_sprite:
     ld hl, _OAMRAM          ; (Ensure HL is at start)
     inc hl                  ; Skip Y position (OAM byte 0)
     inc hl                  ; Skip X position (OAM byte 1)
-    ld a, 3                 ; Player tile index
+    ld a, 16                ; Player tile index (Starts at Tile 16)
     ld [hli], a        
     ld a, 0                 ; Attributes (palette, priority, flip)
     ld [hli], a  
@@ -253,7 +253,7 @@ draw_player:
     ld [hli], a             ; Write X
     
     ; Tile & Attribute
-    ld a, 3                 ; Base Tile (Was 1, shifted by 2 for new enemies)
+    ld a, 16                ; Base Tile (Starts at 16)
     ld b, a
     ld a, [wPlayerAnimFrame]
     add b

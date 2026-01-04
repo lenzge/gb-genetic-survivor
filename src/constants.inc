@@ -97,9 +97,9 @@ DEF DIR_RIGHT_DOWN  EQU 7
 ; Weapon constants
 ; ======================================================================================================
 ; Weapon Tile IDs
-DEF WEAPON_TILE_H_BLADE  EQU 7  ; Horizontal blade
-DEF WEAPON_TILE_V_BLADE  EQU 8  ; Vertical blade
-DEF WEAPON_TILE_D_BLADE  EQU 9  ; Diagonal blade
+DEF WEAPON_TILE_H  EQU 30  ; Horizontal blade
+DEF WEAPON_TILE_V  EQU 31  ; Vertical blade
+DEF WEAPON_TILE_D  EQU 32  ; Diagonal blade
 
 
 ; Auto Attack Config 
