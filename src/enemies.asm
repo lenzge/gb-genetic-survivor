@@ -450,19 +450,19 @@ SpawnSingleEnemy:
 ; 3 -> Fastest (Low wait time)
 EnemySpeedTable:
 ; =======================================================================================================    
-    db 3    ; Index 0: Slowest (Wait 6 frames)
-    db 3    ; Index 1: Slow    (Wait 4 frames)
+    db 6    ; Index 0: Slowest (Wait 6 frames)
+    db 4    ; Index 1: Slow    (Wait 4 frames)
     db 3    ; Index 2: Fast    (Wait 3 frames)
-    db 3    ; Index 3: Fastest (Wait 2 frames)
+    db 2    ; Index 3: Fastest (Wait 2 frames)
 
 ; Table maps Gene A Index (0-3) to Inertia Mask
 ; Defines how often Target Position is updated    
 InertiaMaskTable:
 ; ======================================================================================================
-    db 3    ; 0: 4 Frames
-    db 3   ; 1: 32 Frames
-    db 3   ; 2: 64 Frames
-    db 3  ; 3: 128 Frames
+    db 4    ; 0: 4 Frames
+    db 32   ; 1: 32 Frames
+    db 63   ; 2: 64 Frames
+    db 128  ; 3: 128 Frames
 
 ; Table maps Gene B Index (0-3) to Avoidance Shift Amount
 ; Defines how strongly enemies avoid each other (Lower Shift = Stronger)
@@ -542,8 +542,8 @@ update_enemies:
     add hl, bc
     
     ; 3. Check Mask
-    ;and [hl]                ; A = State & Mask (Direct memory AND)
-    ;jp nz, .skip_target_update_pop
+    and [hl]                ; A = State & Mask (Direct memory AND)
+    jp nz, .skip_target_update_pop
 
     ; --- AVOIDANCE (Gene B) ---
     ; HL is at Offset 12 (Gene A)
