@@ -747,9 +747,9 @@ scan_for_weapon_hit:
     dec hl
     dec hl              
 
-    cp 7 
+    cp 30 
     jr c, .next_candidate
-    cp 16
+    cp 40
     jr nc, .next_candidate
     
     jr .check_dist
