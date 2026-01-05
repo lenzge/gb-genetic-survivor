@@ -132,6 +132,10 @@ init_enemies:
 
     .init_loop:
     push bc             ; Save loop counter                 
+    
+    ; --- Set Spawn Mode: RANDOM (0) ---
+    xor a               ; A = 0 (Initial spawn is completely random)
+    
     call SpawnSingleEnemy ; Call the reusable spawn function
     pop bc  ; Restore loop counter           
     dec b   ; Decrement enemy counter
@@ -141,11 +145,17 @@ init_enemies:
 
 ; Spawns (or Respawns) a single enemy at the memory location DE
 ; Input: DE = Pointer to Enemy Struct Start
+; Input: A  = Spawn Mode (0 = Random [Start], 1 = Directional [Respawn])
 ; Returns: DE = Pointer to NEXT Enemy Struct (Start + ENEMY_STRUCT_SIZE)
 SpawnSingleEnemy:
 ; ======================================================================================================
+    
+    ; --- Check Spawn Mode ---
+    and a
+    jp nz, .spawn_directional   ; If A != 0, use directional spawn
 
-; --- INIT Y-POSITION-----------------------------------------------------------------------------------
+; .spawn_random: (Implicit fallthrough)
+; --- INIT Y-POSITION (RANDOM) -------------------------------------------------------------------------
 
     ; We want: spawnY = top-screen-edge(wPlayerY - VISUAL_CENTER_Y) + Random(0..143)
     
@@ -203,7 +213,7 @@ SpawnSingleEnemy:
     inc de                  ; Increment pointer of enemy data
 
 
-; --- INIT X-POSITION (Analog to Y) --------------------------------------------------------------------
+; --- INIT X-POSITION (RANDOM) (Analog to Y) -----------------------------------------------------------
 
     ld hl, wPlayerX
     ld a, [hli]             
@@ -240,8 +250,125 @@ SpawnSingleEnemy:
     ld a, h
     ld [de], a              
     inc de
-     
+    
+    jp .common_init         ; Skip directional logic
 
+; ======================================================================================================
+; DIRECTIONAL SPAWN LOGIC (Respawn)
+; ======================================================================================================
+.spawn_directional:
+    ; Spawns enemy in direction of player movement + Scatter
+    
+    ; --- INIT Y-POSITION (DIRECTIONAL) ----------------------------------------------------------------
+    
+    ; 1. Load Player Y
+    ld hl, wPlayerY
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a         ; HL = Player Y
+    
+    ; 2. Add Directional Offset Y
+    push hl         ; Save Player Y
+    
+    ld a, [wPlayerDir]
+    add a           ; x2 (Table has 2 bytes per entry)
+    ld hl, RespawnDirTable
+    add a, l
+    ld l, a
+    jr nc, .nocarry_y
+    inc h
+    .nocarry_y:
+    
+    ld a, [hl]      ; Load Y Offset (Signed 8-bit)
+    
+    ; Sign Extend 8-bit to 16-bit
+    ld c, a
+    rlca            ; Move sign bit to carry
+    sbc a           ; A = 0 if positive, -1 ($FF) if negative
+    ld b, a         ; BC = Signed Offset 16-bit
+    
+    pop hl          ; Restore Player Y
+    add hl, bc      ; HL = Player Y + Dir Offset
+    
+    ; 3. Add Scatter Y (Random -32 to +32)
+    push hl         ; Save Base Y
+    call Random8
+    and 63          ; 0..63
+    sub 32          ; -32..31
+    
+    ld c, a
+    rlca
+    sbc a
+    ld b, a         ; BC = Scatter
+    
+    pop hl
+    add hl, bc      ; HL = Final Y
+    
+    ; Store Y
+    ld a, l
+    ld [de], a
+    inc de
+    ld a, h
+    ld [de], a
+    inc de
+    
+
+    ; --- INIT X-POSITION (DIRECTIONAL) ----------------------------------------------------------------
+    
+    ; 1. Load Player X
+    ld hl, wPlayerX
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a         ; HL = Player X
+    
+    ; 2. Add Directional Offset X
+    push hl         ; Save Player X
+    
+    ld a, [wPlayerDir]
+    add a           ; x2
+    ld hl, RespawnDirTable
+    add a, l
+    ld l, a
+    jr nc, .nocarry_x
+    inc h
+    .nocarry_x:
+    
+    inc hl          ; Skip Y Offset
+    ld a, [hl]      ; Load X Offset (Signed)
+    
+    ; Sign Extend
+    ld c, a
+    rlca
+    sbc a
+    ld b, a
+    
+    pop hl          ; Restore Player X
+    add hl, bc      ; HL = Player X + Dir Offset
+    
+    ; 3. Add Scatter X (Random -32 to +32)
+    push hl
+    call Random8
+    and 63
+    sub 32
+    
+    ld c, a
+    rlca
+    sbc a
+    ld b, a
+    
+    pop hl
+    add hl, bc      ; HL = Final X
+    
+    ; Store X
+    ld a, l
+    ld [de], a
+    inc de
+    ld a, h
+    ld [de], a
+    inc de
+
+
+.common_init:
 ; --- INIT ERROR ACCUMULATOR ---------------------------------------------------------------------------
 
     ; Later: e.g. everytime enemy wants to go diagonal left/down it moves left instead and increments 
@@ -1042,6 +1169,8 @@ update_enemies:
     
     pop de                  ; Restore Enemy Pointer for SpawnSingleEnemy
 
+    ; --- NEW: Activate Respawn Mode ---
+    ld a, 1                 ; A=1 triggers Directional Respawn Logic
     call SpawnSingleEnemy   ; Respawns enemy
     
     jr .next_enemy_iteration
@@ -2265,3 +2394,21 @@ enemy_tile_4:
     dw `03222230
     dw `03000030  
     dw `00000000
+
+
+; ======================================================================================================
+; LOOKUP TABLES
+; ======================================================================================================
+
+RespawnDirTable:
+    ; Signed offsets for 8 directions (Distance approx 110px)
+    ; Order: Y Offset, X Offset
+    
+    db   0,  110   ; 0 Right
+    db -78,   78   ; 1 RightUp
+    db -110,   0   ; 2 Up
+    db -78,  -78   ; 3 LeftUp
+    db   0, -110   ; 4 Left
+    db  78,  -78   ; 5 LeftDown
+    db  110,   0   ; 6 Down
+    db  78,   78   ; 7 RightDown
