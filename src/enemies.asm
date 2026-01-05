@@ -1708,7 +1708,25 @@ ai_chaser_update:
     sub e
     ld [hl], a
     APPLY_MOVE_Y   ; Do 1 additional step in Y Direction
-    jp .ai_ret          ; Don! clean up stack
+
+    ; --- NEW: Diagonale Strafe ---
+    ; We moved in X (always in dx_dominant) and now also in Y
+    ; Thats a diagonal step, we have to slow enemies
+    push hl
+    ld hl, sp+8             ; Repeat Enemy Ptr (SP+6 + 2 because of push in Macro?)
+                            ; Stack: [Signed dx][Signed dy][Ret][Ptr][Counter]
+                            ; SP point to Error Ptr
+                            ; Take Pointer of of Stack:
+    ld hl, sp+6             ; Enemy Pointer
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a                 ; HL = Enemy Start Address
+    ld bc, OFF_ENEMY_MOVE_TIMER
+    add hl, bc              ; HL = Move Timer Address
+    inc [hl]                ; Timer + 1 (Gegner muss 1 Frame länger warten)
+    pop hl
+
+    jp .ai_ret          ; Done! clean up stack
 
 
 ; --- Calc Y Move (Analog to X) ------------------------------------------------------------------------
@@ -1740,6 +1758,18 @@ ai_chaser_update:
     sub c
     ld [hl], a
     APPLY_MOVE_X
+
+    ; --- NEw: Diagonale Strafe (see above)---
+    push hl
+    ld hl, sp+6             
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a                 
+    ld bc, OFF_ENEMY_MOVE_TIMER
+    add hl, bc
+    inc [hl]                ; Timer + 1 (Strafe for diagonalen Step)
+    pop hl
+
     jp .ai_ret
 
 
