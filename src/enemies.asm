@@ -612,8 +612,13 @@ update_enemies:
     push bc                 ; Save Loop Counter
     push hl                 ; Push 1# Enemy Pointer
 
+    ; --- NEW: Check Distance & Respawn if too far ---
+    ; We check this first. If enemy is respawned, it gets new coordinates immediately.
+    call check_distance_despawn
+    
+    ; Note: HL is preserved by the call, pointing to Enemy Start
+    
     ; --- NEW: Update Invincibility Timer (Offset 15) ---
-    ; If the timer > 0, decrement it by 1
     push hl                 
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc              ; Point to InvTimer
@@ -1190,6 +1195,198 @@ update_enemies:
     jp nz, .loop
     ret
 
+
+
+
+; ======================================================================================================
+; NEW: DISTANCE CHECK & RECYCLE (FIXED & STACK SAFE)
+; Checks if the enemy is too far from the player.
+; If so, SAVES ITS FITNESS and immediately recycles it into a new enemy.
+; ======================================================================================================
+check_distance_despawn:
+    push hl
+    push bc
+    push de
+
+    DEF DESPAWN_LIMIT EQU 140 
+
+    ; --- 1. Check Y Distance (16-Bit) ---
+    ld a, [hli]         ; Enemy Y Low -> HL is now Y High
+    ld e, a
+    ld a, [hli]         ; Enemy Y High -> HL is now X Low
+    ld d, a
+    
+    ; Calc: PlayerY - EnemyY
+    ld a, [wPlayerY]
+    sub e
+    ld l, a             ; L = Diff Low
+    ld a, [wPlayerY+1]  
+    sbc d
+    ld h, a             ; H = Diff High
+    
+    ; Abs(HL)
+    bit 7, h
+    jr z, .check_limit_y
+    ; Negate HL (2's Complement)
+    ld a, l
+    cpl
+    add 1
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+    
+    .check_limit_y:
+    ; Logic: If High Byte is != 0, Distance is >= 256 -> Definitely Respawn
+    ld a, h
+    or a
+    jr nz, .do_recycle
+    
+    ; If High Byte is 0, check Low Byte vs Limit
+    ld a, l
+    cp DESPAWN_LIMIT
+    jr nc, .do_recycle
+
+
+    ; --- 2. Check X Distance (16-Bit) ---
+    ; We need to retrieve the Enemy Pointer again to get X.
+    ; Our stack has: [Saved DE] [Saved BC] [Saved HL] [RetAddr]
+    ; Saved HL points to Enemy Start (Offset 0).
+    
+    ld hl, sp+4         ; Pointer to Saved HL
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a             ; HL = Enemy Start
+    
+    inc hl
+    inc hl              ; HL = Offset 2 (X Low)
+    
+    ld a, [hli]         ; Enemy X Low
+    ld e, a
+    ld a, [hl]          ; Enemy X High
+    ld d, a
+    
+    ; Calc: PlayerX - EnemyX
+    ld a, [wPlayerX]
+    sub e
+    ld l, a
+    ld a, [wPlayerX+1]
+    sbc d
+    ld h, a
+    
+    ; Abs(HL)
+    bit 7, h
+    jr z, .check_limit_x
+    ld a, l
+    cpl
+    add 1
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+    
+    .check_limit_x:
+    ld a, h
+    or a
+    jr nz, .do_recycle
+    
+    ld a, l
+    cp DESPAWN_LIMIT
+    jr nc, .do_recycle
+
+    ; --- Safe: Enemy is close enough ---
+    pop de
+    pop bc
+    pop hl
+    ret
+
+.do_recycle:
+    ; Enemy is too far. Recycle!
+    
+    ; 1. Retrieve Enemy Start Pointer from Stack
+    ld hl, sp+4
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a         ; HL = Enemy Start
+    
+    ; Save Enemy Start in DE (we need DE for calculations and finally for SpawnSingleEnemy)
+    ld d, h
+    ld e, l
+    
+    push de         ; CRITICAL: Save Enemy Start for the final call to SpawnSingleEnemy
+    
+    ; --- 2. Calculate Genome Pointer ---
+    ; Get Tile ID (Offset 15)
+    ld hl, OFF_ENEMY_GENE_TILE
+    add hl, de
+    ld a, [hl]      ; A = Tile ID
+    
+    ; Calc Pointer: HL = GENOME_BASE + (A * 11)
+    ld l, a
+    ld h, 0
+    ld b, h
+    ld c, l
+    add hl, hl      ; x2
+    add hl, hl      ; x4
+    add hl, bc      ; x5
+    add hl, hl      ; x10
+    add hl, bc      ; x11
+    ld bc, GENOME_BASE
+    add hl, bc      ; HL = Genome Pointer
+    
+    ; --- 3. Check Fitness Count Limit ---
+    push hl         ; Save Genome Pointer
+    ld bc, OFF_GENOME_FITNESS_COUNT
+    add hl, bc
+    ld a, [hl]
+    cp GENOME_FITNESS_MAX_COUNT
+    jr nc, .skip_fitness_save ; If full, skip saving
+    
+    ; Increment Count
+    inc [hl]
+    pop hl          ; Restore Genome Pointer (Base)
+    
+    ; --- 4. Get Enemy Fitness (from Enemy Struct) ---
+    ; DE is currently Enemy Start. 
+    push hl         ; Save Genome Pointer
+    ld hl, OFF_ENEMY_FIT
+    add hl, de
+    ld a, [hli]     ; Low
+    ld b, a
+    ld c, [hl]      ; High -> BC = Fitness
+    pop hl          ; Restore Genome Pointer
+    
+    ; --- 5. Add to Genome Sum ---
+    push hl         ; Save Genome Pointer
+    ld de, OFF_GENOME_FITNESS_SUM
+    add hl, de
+    
+    ld a, [hl]
+    add b
+    ld [hli], a
+    ld a, [hl]
+    adc c
+    ld [hl], a
+    
+    pop hl          ; Restore Genome Pointer
+    jr .spawn_new
+
+.skip_fitness_save:
+    pop hl          ; Balance Stack: Pop the Genome Pointer pushed at "Check Fitness Count Limit"
+
+.spawn_new:
+    pop de          ; Balance Stack: Restore Enemy Start (Pushed at Step 1)
+    
+    ld a, 1         ; Respawn Mode (Directional)
+    call SpawnSingleEnemy
+    
+    ; Final Cleanup
+    pop de
+    pop bc
+    pop hl
+    ret
 
 
 ; AI TYPE 0: CHASER
