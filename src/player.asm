@@ -115,11 +115,31 @@ update_player:
     ld hl, wPlayerMoveTimer
     ld a, [hl]
     and a               ; Check if 0
-    jr z, .do_move_logic
+    jr nz, .wait_frame  ; If Timer > 0: Wait
+
     
-    ; If Timer > 0: Wait this frame
+    ; --- NEW: DIAGONAL CORRECTION ---
+    ; Ceck if moving diagonal (Values 1, 3, 5, 7 are odd)
+    ld a, [wPlayerDir]
+    and 1                ; Check Bit 0 (0=even/orthogonal, 1=odd/diagonal)
+    jr z, .do_move_logic ; If 0 (even), normale movement
+
+    ; Diagonal -> check counter
+    ld a, [wPlayerDiagCounter]
+    inc a
+    ld [wPlayerDiagCounter], a
+    
+    cp 3                 ; Skip every 3rd Frame
+    jr c, .do_move_logic ; If < 3, move
+
+    ; Skip
+    xor a
+    ld [wPlayerDiagCounter], a  ; Reset Counter
+    jr .anim_logic              ; Jump Physics, but let Animation move on
+
+    .wait_frame:
     dec [hl]            ; Decrement timer
-    jr .anim_logic      ; Skip physics, but still do animation logic
+    jr .anim_logic      
 
     .do_move_logic:
     ; Reset Timer for next wait cycle

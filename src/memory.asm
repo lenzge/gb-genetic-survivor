@@ -28,6 +28,7 @@ wRandomSeed:    ds 1    ; RNG Seed
 wKillCount:     ds 1    ; Counter for killed enemies
 
 wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
+wPlayerDiagCounter: ds 1 ; Counter for player diagonal movespeed
 
 
 
