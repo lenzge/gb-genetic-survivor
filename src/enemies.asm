@@ -1165,9 +1165,20 @@ ai_chaser_update:
     ld bc, -9
     add hl, bc
     ld a, [hl]          ; A = Gene C (Spiral Strength)
-    ld [wTemp], a       ; Save to wTemp
+    ld [wTemp], a       ; Save Strength to wTemp
+    
+    ; Calculate Direction: (Gene C & 1) XOR (Tile ID & 1)
+    and 1               ; Get Bit 0 of Gene C
+    ld b, a             ; Store in B
+    
+    inc hl              ; Move to Tile ID (Offset 15)
+    ld a, [hl]          ; A = Tile ID
+    and 1               ; Get Bit 0 of Tile ID
+    xor b               ; XOR with Gene C Bit 0 
+    ld [wTemp2], a      ; Save Direction to wTemp2
 
     ; if Gene C == 0, skip Spiral Adjustment
+    ld a, [wTemp]
     or a
     jr z, .skip_spiral_adjustment
 
@@ -1190,7 +1201,12 @@ ai_chaser_update:
     rr l
 .skip_shift_x:
 
-    ; Negate 16 Bit
+    ; Check Direction
+    ld a, [wTemp2]
+    and 1
+    jr nz, .skip_negate_x  ; If Odd (1), Don't Negate X
+
+    ; Negate 16 Bit (Standard Spiral)
     ld a, l
     cpl
     add 1
@@ -1199,7 +1215,8 @@ ai_chaser_update:
     cpl
     adc 0
     ld h, a     
-    ; HL = Offset X (-DY/2)
+.skip_negate_x:
+    ; HL = Offset X
     
     ; 2. Calc New DX = DX + Offset X
     push bc     ; Save Orig DX for later
@@ -1225,7 +1242,23 @@ ai_chaser_update:
     rr l
 .skip_shift_y:
     
-    ; HL = Offset Y (DX / 2)
+    ; Check Direction
+    ld a, [wTemp2]
+    and 1
+    jr z, .skip_negate_y   ; If Even (0), Don't Negate Y (Standard)
+
+    ; Negate 16 Bit (Reverse Spiral)
+    ld a, l
+    cpl
+    add 1
+    ld l, a
+    ld a, h
+    cpl
+    adc 0
+    ld h, a
+.skip_negate_y:
+
+    ; HL = Offset Y
     
     ; 4. Calc New DY = DY + Offset Y
     add hl, de  
