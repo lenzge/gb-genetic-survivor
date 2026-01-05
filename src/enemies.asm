@@ -450,25 +450,25 @@ SpawnSingleEnemy:
 ; 3 -> Fastest (Low wait time)
 EnemySpeedTable:
 ; =======================================================================================================    
-    db 6    ; Index 0: Slowest (Wait 6 frames)
-    db 4    ; Index 1: Slow    (Wait 4 frames)
-    db 3    ; Index 2: Fast    (Wait 3 frames)
-    db 2    ; Index 3: Fastest (Wait 2 frames)
+    db 4    ; Index 0: Slowest (Wait 6 frames)
+    db 3    ; Index 1: Slow    (Wait 4 frames)
+    db 2    ; Index 2: Fast    (Wait 3 frames)
+    db 1    ; Index 3: Fastest (Wait 2 frames)
 
 ; Table maps Gene A Index (0-3) to Inertia Mask
 ; Defines how often Target Position is updated    
 InertiaMaskTable:
 ; ======================================================================================================
-    db 4    ; 0: 4 Frames
-    db 32   ; 1: 32 Frames
-    db 63   ; 2: 64 Frames
-    db 128  ; 3: 128 Frames
+    db 3    ; 0: 4 Frames
+    db 15   ; 1: 32 Frames
+    db 31   ; 2: 64 Frames
+    db 63  ; 3: 128 Frames
 
 ; Table maps Gene B Index (0-3) to Avoidance Shift Amount
 ; Defines how strongly enemies avoid each other (Lower Shift = Stronger)
 AvoidanceMaskTable:
 ; ======================================================================================================
-    db 0    ; 0: No Avoidance 0
+    db 4   ; 0: No Avoidance 0
     db 8   ; 1: Low Avoidance 8
     db 16  ; 2: Medium Avoidance 16
     db 32  ; 3: High Avoidance 32
@@ -1141,8 +1141,6 @@ ai_chaser_update:
     ; DE = Signed DY
     ; HL is now at Offset 22 (Target X)
     
-    push de             ; Push Signed DY [Stack+2]
-    
     ; 5. Calculate Signed DX (Target X - Enemy X)
     ld a, [hli]         ; Target X Low
     sub c
@@ -1151,45 +1149,113 @@ ai_chaser_update:
     sbc b
     ld b, a             ; Store High Result in B (temp)
     ; BC = Signed DX
+    ; HL is now at Offset 23 (Target X High)
+
+    ; --- Prepare Stack for MOVE Macros ---
+    push de
+    push bc
     
-   
     
-    push bc             ; Push Signed DX [Stack+0]
+    ; --- SPIRAL LOGIC ---
+    ; New_DX = DX - (DY / 2)
+    ; New_DY = DY + (DX / 2)
+
+    ; Readout Gene C (Spiral Strength)
+    ; HL is at Offset 23, we need Offset 14
+    ld bc, -9
+    add hl, bc
+    ld a, [hl]          ; A = Gene C (Spiral Strength)
+    ld [wTemp], a       ; Save to wTemp
+
+    ; if Gene C == 0, skip Spiral Adjustment
+    or a
+    jr z, .skip_spiral_adjustment
+
+    pop bc      ; Restore Signed DX to BC
+    pop de      ; Restore Signed DY to DE
     
+    ; 1. Calc Offset X = -DY/2
+    ld h, d
+    ld l, e
     
-    ; --- Calculate Absolute Distances ---
-    
-    ; Calculate abs(dy) from Stack+2 (DE value)
-    ld hl, sp+2
-    ld a, [hli]
-    ld c, a
-    ld a, [hl]
-    ld b, a
-    ; BC = Signed DY
-    
-    bit 7, b
-    jr z, .dy_pos
-    ld a, c
+    ; Divide based on wTemp
+    ld a, [wTemp]
+    cp 3
+    jr z, .skip_shift_x
+    sra h
+    rr l
+    cp 2
+    jr z, .skip_shift_x
+    sra h
+    rr l
+.skip_shift_x:
+
+    ; Negate 16 Bit
+    ld a, l
     cpl
     add 1
-    ld c, a
-    ld a, b
+    ld l, a
+    ld a, h
     cpl
     adc 0
-    ld b, a
-    .dy_pos:
-    ; BC = abs(dy)
+    ld h, a     
+    ; HL = Offset X (-DY/2)
     
-    ; Calculate abs(dx) from Stack+0 (BC value)
+    ; 2. Calc New DX = DX + Offset X
+    push bc     ; Save Orig DX for later
+    ld a, c
+    add l
+    ld c, a
+    ld a, b
+    adc h
+    ld b, a     
+    ; BC = New DX
+    
+    ; 3. Calc Offset Y = Orig DX / 2
+    pop hl      ; Restore Orig DX to HL
+    
+    ld a, [wTemp]
+    cp 3
+    jr z, .skip_shift_y
+    sra h
+    rr l
+    cp 2
+    jr z, .skip_shift_y
+    sra h
+    rr l
+.skip_shift_y:
+    
+    ; HL = Offset Y (DX / 2)
+    
+    ; 4. Calc New DY = DY + Offset Y
+    add hl, de  
+    ; HL = New DY
+    
+    ; 5. Push to Stack (Required for APPLY_MOVE Macros)
+    push hl     ; Push New DY (SP+2)
+    push bc     ; Push New DX (SP+0)
+
+    .skip_spiral_adjustment:
+    
+    ; --- Calculate Absolute Distances (Optimized) ---
+    ; We still have Signed DY in HL and Signed DX in BC!
+    ; We need: BC = Abs(DY), DE = Abs(DX)
+
     ld hl, sp+0
+    ld c, [hl]
+    inc hl
+    ld b, [hl]   ; BC = Signed DX
+    inc hl
     ld a, [hli]
-    ld e, a
-    ld a, [hl]
-    ld d, a
-    ; DE = Signed DX
+    ld h, [hl]
+    ld l, a      ; HL = Signed DY
     
+    ; 1. Calc Abs(DX) -> DE (Input: BC)
+    ld d, b
+    ld e, c
     bit 7, d
     jr z, .dx_pos
+    ; Negate DE
     ld a, e
     cpl
     add 1
@@ -1199,7 +1265,22 @@ ai_chaser_update:
     adc 0
     ld d, a
     .dx_pos:
-    ; DE = abs(dx)
+    
+    ; 2. Calc Abs(DY) -> BC (Input: HL)
+    ld b, h
+    ld c, l
+    bit 7, b
+    jr z, .dy_pos
+    ; Negate BC
+    ld a, c
+    cpl
+    add 1
+    ld c, a
+    ld a, b
+    cpl
+    adc 0
+    ld b, a
+    .dy_pos:
 
 
 ; -----------------------

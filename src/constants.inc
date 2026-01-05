@@ -42,7 +42,7 @@ DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
 DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Ineria
 DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Avoidance
-DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Alignment
+DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Spiral
 DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
 
 DEF OFF_ENEMY_INV_TIMER     EQU 16 ; Byte - If > 0 enemy is invicible and blinks
