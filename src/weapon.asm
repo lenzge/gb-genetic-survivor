@@ -606,7 +606,7 @@ check_visual_collision:
     inc a
     .y_pos:
     cp 45               ; Safe Range (MaxDist 25 + Width + Buffer)
-    jr nc, .next_enemy  ; Too far Y -> Skip
+    jp nc, .next_enemy  ; Too far Y -> Skip
     
     inc de
     ld a, [de]          ; Load Enemy Screen X
@@ -619,7 +619,7 @@ check_visual_collision:
     inc a
     .x_pos:
     cp 45               ; Safe Range
-    jr nc, .next_enemy  ; Too far X -> Skip
+    jp nc, .next_enemy  ; Too far X -> Skip
 
 
     ; --- 3. Check OAM Overlap (Detailed) ---
@@ -677,7 +677,7 @@ check_visual_collision:
     pop hl
     jr .next_enemy      ; Weiter zum nächsten Gegner
 
-    .is_dead:
+     .is_dead:
 
     ; --- Count Kill ---
     ld a, [wKillCount]
@@ -686,6 +686,64 @@ check_visual_collision:
     
     cp KILL_COUNT_GOAL
     jr c, .skip_generation_reset
+
+    ; ==================================================================================
+    ; FIX: SAVE FITNESS OF LAST ENEMY
+    ; Because init_enemies wipes everything, we must save this enemy's fitness manually
+    ; before calling evaluate_generation.
+    ; HL currently points to OFF_ENEMY_CURRENT_HP (Offset 6).
+    ; ==================================================================================
+    push hl
+    push bc
+    push de
+
+    ; 1. Calculate Enemy Start (HL - 6)
+    ld bc, -OFF_ENEMY_CURRENT_HP
+    add hl, bc      ; HL = Enemy Start
+    ld d, h
+    ld e, l         ; DE = Enemy Start
+
+    ; 2. Get Tile ID / Genome Index (Offset 15)
+    ld bc, OFF_ENEMY_GENE_TILE
+    add hl, bc
+    ld a, [hl]      ; A = Genome Index
+
+    ; 3. Calculate Genome Address: GENOME_BASE + (A * 11)
+    ld l, a
+    ld h, 0
+    ld b, h
+    ld c, l
+    add hl, hl      ; x2
+    add hl, hl      ; x4
+    add hl, bc      ; x5
+    add hl, hl      ; x10
+    add hl, bc      ; x11
+    ld bc, GENOME_BASE
+    add hl, bc      ; HL = Genome Pointer
+
+    ; 4. Get Enemy Fitness (from DE + 18)
+    push hl         ; Save Genome Ptr
+    ld hl, OFF_ENEMY_FIT
+    add hl, de
+    ld a, [hli]     ; Low
+    ld b, a
+    ld c, [hl]      ; High
+    pop hl          ; Restore Genome Ptr
+
+    ; 5. Add to Sum (Ignore Count limit here to be safe/fast)
+    ld de, OFF_GENOME_FITNESS_SUM
+    add hl, de
+    ld a, [hl]
+    add b
+    ld [hli], a
+    ld a, [hl]
+    adc c
+    ld [hl], a
+
+    pop de
+    pop bc
+    pop hl
+    ; ==================================================================================
     
     ; --- GENERATION COMPLETE ---
     call evaluate_generation
