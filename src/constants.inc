@@ -20,6 +20,7 @@ DEF GENOME_FITNESS_MAX_COUNT EQU 8 ; Max number of enemies to evaluate per gener
 
 DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
 
+
 ; Enemy data constants
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C200        ; Reserve memory block for all enemies
@@ -141,6 +142,18 @@ DEF WEAPON_WIDTH_3      EQU 2   ; Center + 1 pair at 4px + 1 pair at 8px (Full)
 DEF WEAPON_WIDTH_4      EQU 5   ; ... + 12px
 DEF WEAPON_WIDTH_5      EQU 10   ; ... + 16px
 
+DEF HIT_DIST EQU 8   
+
+
+; Upgrade Types
+; ======================================================================================================
+DEF UPGRADE_HEAL        EQU 0   ; Heal HP + MaxHP
+DEF UPGRADE_ATK_SPD     EQU 1   ; Reduce Cooldown
+DEF UPGRADE_RANGE       EQU 2   ; Increase Range
+DEF UPGRADE_SPREAD      EQU 3   ; Increase Spread (90->180->360)
+DEF UPGRADE_WIDTH       EQU 4   ; Increase Width
+DEF UPGRADE_DAMAGE      EQU 5   ; Increases Damage
+DEF UPGRADE_MOVESPEED   EQU 6   ; Reduces Move-Delay
 
 
 ; Game States
@@ -150,7 +163,6 @@ DEF STATE_GAMEPLAY       EQU 1
 
 DEF STATE_UPGRADE_SCREEN EQU 2  ; TODO: implement
 DEF STATE_CREDITS_SCREEN EQU 3  ; TODO: implement
-
 
 
 ; Title Screen

@@ -9,7 +9,7 @@ init_gameplay_state:
     ; --- Init Variables ---
     xor a
     ld [wKillCount], a      ; Reset Kill Counter
-
+    ld [wLevelUpTimer], a
 
     ; --- Copy Tiles -----------------------------------------------------------------------------------
 
@@ -41,6 +41,12 @@ init_gameplay_state:
     ld de, hud_tiles_start
     ld hl, $8280
     ld bc, hud_tiles_end - hud_tiles_start
+    call memcopy
+
+    ; --- Upgrade Screen Tiles ---
+    ld de, upgrade_tiles_start
+    ld hl, $8300
+    ld bc, upgrade_tiles_end - upgrade_tiles_start
     call memcopy
 
     ; --- Background Map ---
@@ -101,6 +107,21 @@ init_gameplay_state:
     ld a, PLAYER_START_HP
     ld [wPlayerHP], a
     ld [wPlayerMaxHP], a
+
+    ; --- Init Speed ---
+    ld a, PLAYER_MOVE_DELAY
+    ld [wPlayerMoveDelay], a
+    
+    ; Disable Boost initially (0 = Normal Speed, 1 Pixel per frame)
+    xor a
+    ld [wPlayerBoostThreshold], a
+    ld [wPlayerBoostTimer], a
+    
+
+    ; --- Init Damage ---
+    ld a, PLAYER_DAMAGE
+    ld [wPlayerDamage], a
+    
     
     xor a
     ld [wPlayerInvTimer], a 
@@ -119,7 +140,15 @@ init_gameplay_state:
     ld [wPlayerXPGoal+1], a ; Goal High Byte
 
     call init_weapon
+
+    ; --- Init Upgradeable Stats ---
+    ld a, WEAPON_COOLDOWN
+    ld [wPlayerAttackCooldown], a
     
+    ld a, WEAPON_WAVE_MAX_DIST
+    ld [wPlayerAttackRange], a
+    ; Spread & Width are set in init_weapon, so that is fine.
+
 
     ; --- Clear OAM RAM ---
     ; Crucial: Sets all Y positions to 0 (Hidden) until drawn
@@ -168,12 +197,41 @@ init_gameplay_state:
 
 update_gameplay_state:
 ; ======================================================================================================
+    
     ; --- PHASE 1: LOGIC -------------------------------------------------------------------------------
+
+    ; --- DEBUG: FORCE LEVEL UP WITH 'B' BUTTON ---
+    ;ld a, [wNewKeys]        ; Load newly pressed keys
+    ;and PADF_B              ; Check if B is pressed
+    ;jr z, .no_debug_levelup ; If not, skip
+    ;
+    ;call PerformLevelUp     ; Trigger Level Up immediately
+    ;ret                     ; End frame early (state switch handled in PerformLevelUp)
+    ;
+    ;.no_debug_levelup:
+
+    ; --- Calls ---    
     call update_player
     call check_player_collision
     call update_weapon
     call update_enemies   
     call update_camera_variables 
+
+    ; --- Level Up Delay Logic ---
+    ld a, [wLevelUpTimer]   ; Load Timer
+    and a                   ; Is it 0?
+    jr z, .no_pending_levelup
+    
+    dec a                   ; Timer - 1
+    ld [wLevelUpTimer], a   ; Save
+    jr nz, .no_pending_levelup ; If not 0, go on
+    
+    ; TIMER IS 0 -> TRIGGER LEVEL UP
+    call PerformLevelUp
+    ret
+
+
+    .no_pending_levelup:
 
     ; --- Sprite Preparation (Update Shadow OAM) ---
     call draw_player
@@ -203,14 +261,64 @@ update_gameplay_state:
 
 
 
+; PerformLevelUp
+; Executed after the delay. Resets XP, bumps Level, triggers Evolution
+; THEN switches to Upgrade Screen State
+PerformLevelUp:
+; ======================================================================================================    
+    ; 1) Reset XP (Overflow method: XP = XP - Goal)
+    ld hl, wPlayerXP
+    ld a, [hl]
+    ld bc, wPlayerXPGoal
+    ld a, [bc]          ; Load Goal Low
+    ld e, a
+    inc bc
+    ld a, [bc]          ; Load Goal High
+    ld d, a
+    
+    ld a, [hl]          ; Load XP Low
+    sub e
+    ld [hli], a         ; Store New XP Low
+    ld a, [hl]          ; Load XP High
+    sbc d
+    ld [hl], a          ; Store New XP High
+    
+    ; 2) Increase Level
+    ld a, [wPlayerLevel]
+    inc a
+    ld [wPlayerLevel], a
+    
+    ; 3) Increase Goal (Difficulty Curve)
+    ld hl, wPlayerXPGoal
+    ld a, [hl]
+    add LEVEL_XP_INCREASE
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+    
+    ; 4) EVOLUTION
+    ; Evaluate fitness & create new generation.
+    ; But do NOT spawn them yet (init_enemies), so the old sprites stay frozen in background.
+    call evaluate_generation
+    call mutate_genome
+    
+    ; 5) CHANGE STATE TO UPGRADE SCREEN
+    ld a, STATE_UPGRADE_SCREEN
+    ld [wGameState], a
+    
+    ; Initialize the visual upgrade menu
+    call init_upgrade_state
+    
+    ret
+
+
 
 ; Draws the health bar AND XP bar dynamically
 draw_hud:
 ; ======================================================================================================
 
-    ; --------------------------------------------------------------------------
-    ; PART 1: HP BAR
-    ; --------------------------------------------------------------------------
+    ; --- PART 1: HP BAR -------------------------------------------------------------------------------
     
     ; --- Calculate Number of Full Segments ---
     ; Segments = CurrentHP / 10
@@ -373,107 +481,6 @@ draw_hud:
     ld [hli], a
 
     ret
-
-
-/*  ; Variant B: with dynamic HP-fillup (0-255) 
-    ; Logic: It calculates how much HP one "block" is worth, then fills the bar
-
-    ; --- PHASE 1: Calculate Step Size (Value per Segment) ---
-    ; We want to know: How much HP represents 1 visual block?
-    ; Formula: Step = MaxHP / 10
-    
-    ld a, [wPlayerMaxHP]    ; Load maximum HP into Register A
-    ld b, 0                 ; Initialize B as our counter (result of division)
-
-    .calc_step_loop:
-    sub 10                  ; Subtract 10 from MaxHP
-    jr c, .calc_step_done   ; If A became negative (Carry flag set), division is done
-    inc b                   ; Else: Increment result (Step Size)
-    jr .calc_step_loop      ; Repeat subtraction
-
-    .calc_step_done:
-    ld a, b                 ; Move the calculated Step Size into A
-    and a                   ; Check if A is 0 (Logic: A AND A updates Zero Flag)
-    jr nz, .step_valid      ; If A is not 0, jump to valid
-    ld a, 1                 ; SAFETY: If Step is 0 (e.g. MaxHP < 10), force it to 1 to avoid bugs
-
-    .step_valid:
-    ld e, a                 ; Store the calculated "HP per Segment" in Register E
-
-
-    ; --- PHASE 2: Calculate Number of Full Segments ---
-    ; We want to know: How many blocks should be filled?
-    ; Formula: FullSegments = CurrentHP / StepSize (stored in E)
-
-    ld a, [wPlayerHP]       ; Load current HP into Register A
-    ld c, 0                 ; Initialize C as counter for full segments
-
-    .count_loop:
-    cp e                    ; Compare CurrentHP (A) with StepSize (E)
-    jr c, .count_finished   ; If A < E (Carry set), we can't fill another block -> Done
-    sub e                   ; Subtract StepSize from CurrentHP
-    inc c                   ; We filled one block, increment C
-    jr .count_loop          ; Repeat
-
-    .count_finished:
-    ; SAFETY CHECK: Ensure we don't draw more than 10 blocks (visual limit)
-    ld a, c                 ; Load calculated segments into A
-    cp 11                   ; Compare with 11
-    jr c, .limit_ok         ; If C < 11, it's fine
-    ld c, 10                ; If C >= 11, clamp it to 10 (Max Bar Length)
-
-    .limit_ok:
-    ; RESULT: Register C now holds the number of segments to draw as FULL (0-10)
-
-
-    ; --- PHASE 3: Draw Segments from RIGHT to LEFT ---
-    ; We iterate from 10 down to 1.
-    ; This allows us to use [hld] (decrement) to write backwards in VRAM.
-    
-    ; Setup memory address: Start of Row + Offset to the END of the bar
-    ld hl, _SCRN1 + 10      ; HL points to the RIGHTMOST tile of the HP bar
-    ld b, 10                ; B is our loop counter (10 segments total)
-
-    .draw_segment_loop:
-    
-    ; Logic: Check if the current segment 'b' should be full or empty.
-    ; If 'b' (current pos) <= 'c' (filled amount), it is full.
-    ; Example: filled=3. Loop 10(empty), ... 4(empty), 3(full), 2(full)...
-    
-    ld a, b                 ; Load current loop index (10 down to 1)
-    cp c                    ; Compare with filled amount (C)
-    jr z, .draw_full        ; If Index == FilledAmount, draw FULL
-    jr c, .draw_full        ; If Index < FilledAmount, draw FULL
-    
-    ; --- Case A: Draw EMPTY Segment ---
-    ld a, 42                ; Load Tile ID for Empty Bar
-    jr .write_tile          ; Jump to writing
-
-    ; --- Case B: Draw FULL Segment ---
-    .draw_full:
-    ld a, 41                ; Load Tile ID for Full Bar
-
-    .write_tile:
-    ld d, a                 ; Store the tile ID in D temporarily
-    
-    ; --- SAFE VRAM ACCESS (Wait for Mode 0 or 1) ---
-    ; The Game Boy can only write to VRAM during HBlank or VBlank.
-    ; Writing at the wrong time causes graphical glitches.
-    
-    .wait_for_vram:
-    ldh a, [rSTAT]          ; Read LCD Status Register
-    and 2                   ; Mask bit 1 (Mode Flag)
-    jr nz, .wait_for_vram   ; If bit 1 is set (Mode 2/3 - Busy), wait. 
-    
-    ; --- Write to VRAM ---
-    ld a, d                 ; Retrieve Tile ID
-    ld [hld], a             ; Write tile to [HL], then Decrement HL (Move Left)
-    
-    dec b                   ; Decrement loop counter
-    jr nz, .draw_segment_loop ; If B is not 0, continue loop
-
-    ret                     ; Return from function
-*/
 
 
 
@@ -648,7 +655,7 @@ hud_tiles_start:
     dw `33333330
     dw `00000000
     dw `00000000
-    dw `00000000    
+    dw `00000000   
 hud_tiles_end:
 
 

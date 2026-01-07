@@ -35,7 +35,7 @@ update_weapon:
     ret
 
     ; --- Activate Weapon ---
-    .start_attack:
+.start_attack:
     ld a, 1
     ld [wWeaponActive], a       ; Activate weapon
     
@@ -50,7 +50,7 @@ update_weapon:
 
 
     ; --- Update Wave ----------------------------------------------------------------------------------     
-    .update_wave_logic:
+.update_wave_logic:
 
     ; --- Animation Speed Logic ---
     ld a, [wWeaponTimer]    ; This dictates how fast the wave moves visually
@@ -61,34 +61,35 @@ update_weapon:
     ld [wWeaponTimer], a
     ret                     
 
-    .move_step:
+.move_step:
     ld a, WEAPON_ANIM_DELAY ; Reset the Animation Timer
     ld [wWeaponTimer], a
 
 
-    ld a, [wWeaponStep]     ; Move wave forward
+    ld a, [wWeaponStep]     
     add WEAPON_WAVE_SPEED    
     ld [wWeaponStep], a
     
-    cp WEAPON_WAVE_MAX_DIST ; Check if Reached Max Distance
+    ; --- Use Variable instead of Constant ---
+    ld hl, wPlayerAttackRange   ; Need to load address
+    cp [hl]                     ; Compare Step with Range Variable
     jr nc, .end_attack       
     
     ret
 
-    .end_attack:
+.end_attack:
     xor a
     ld [wWeaponActive], a
 
-    
-    ld a, WEAPON_COOLDOWN   ; Set the separate Cooldown Timer ("Reload time")
-    ld [wWeaponCooldown], a
+    ; --- Use Variable instead of Constant ---
+    ld a, [wPlayerAttackCooldown]   ; Load dynamic stat
+    ld [wWeaponCooldown], a         ; Set runtime timer
     ret
 
 
-; ----------------------------------------------------------------
-; Draw Weapon (THE WAVE)
-; ----------------------------------------------------------------
+
 draw_weapon:
+; ======================================================================================================    
     ld a, [wWeaponActive]
     and a
     jr z, .hide_weapon       ; Hide weapon if not active
@@ -131,8 +132,8 @@ draw_weapon:
     and 7
     call draw_single_wave
 
-    .done:
-    ; --- NEW: Calculate Sprite Count ---
+.done:
+    ; --- Calculate Sprite Count ---
     ; HL points to next free slot. Start was _OAMRAM + 80.
     ; Count = (HL - (_OAMRAM + 80)) / 4
     
@@ -149,16 +150,17 @@ draw_weapon:
     
     ret
 
-; --- HIDE LOGIC ---
+    ; --- HIDE LOGIC ---
     ; Delete OAM Slots of weapon
-    .hide_weapon:
+.hide_weapon:
     xor a
     ld [wWeaponSpriteCount], a  ; Reset count
     
     ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
     ld b, 20                  ; Delete 20 sprites (safety buffer)
     xor a
-    .clear_loop:
+
+.clear_loop:
     ld [hli], a               ; Y = 0 (hidden)
     inc hl                    ; Skip X
     inc hl                    ; Skip Tile
@@ -169,17 +171,17 @@ draw_weapon:
 
 
 
-; ----------------------------------------------------------------
-; Helper: Draw Single Wave Sprite (And its width-extensions)
+; Helper: Draw Single Wave Sprite (CONSTANT WIDTH VERSION)
 ; Input: A = Direction (0-7), HL = OAM Pointer
 ; Returns: HL updated to next free OAM slot
-; ----------------------------------------------------------------
 draw_single_wave:
+; ======================================================================================================    
     ld [wTemp], a       ; Save Direction globally
     push bc             ; Save Context (Caller BC)
     push hl             ; Save OAM Pointer
     
-    ; 2. Calculate Center
+
+    ; --- 1. Calculate Center Position -----------------------------------------------------------------
     ld e, a
     ld d, 0
     ld hl, WaveDirTable
@@ -190,13 +192,14 @@ draw_single_wave:
     ld a, [hl]  ; X Fac
     ld e, a
     
-    ; Scale Dist
+    ; Scale Dist based on wWeaponStep
     ld a, [wWeaponStep]
     ld c, a
     ld a, [wTemp]
     bit 0, a
     jr z, .math_real
-    ; Diagonal Correction (D * 0.75)
+    
+    ; Diagonal Correction (Approximation x 0.75)
     ld a, c
     srl a
     srl a
@@ -205,20 +208,20 @@ draw_single_wave:
     sub l
     ld c, a
     
-    .math_real:
-    ; Calc Y
+.math_real:
+    ; Calc Center Y
     ld a, d
     call ApplyFactorToDist 
     add PLAYER_RENDER_Y
     ld b, a ; Center Y
     
-    ; Calc X
+    ; Calc Center X
     ld a, e
     call ApplyFactorToDist 
     add PLAYER_RENDER_X
     ld c, a ; Center X
     
-    ; Get Tile/Attr
+    ; Get Base Tile/Attr
     ld a, [wTemp]
     ld e, a
     ld d, 0
@@ -230,22 +233,24 @@ draw_single_wave:
     ld a, [hl]  ; Attr
     ld e, a
     
-    ; 3. Draw Center (Always Full Tile)
+
+    ; --- 2. Draw Center Sprite (Always Full Tile) -----------------------------------------------------
     pop hl      ; Restore OAM Pointer
     call WriteSpriteToOAM
-    ; HL is now updated (Next Sprite)
+    ; HL is now updated (Next Sprite slot)
 
-    ; 4. Draw Wings (Dynamic Tiles & Growth)
+
+    ; --- 3. Draw Wings (CONSTANT WIDTH LOOP) ----------------------------------------------------------
     ld a, [wWeaponWidth]
     and a
-    jp z, .done_drawing ; If width 0, done
+    jp z, .done_drawing ; If width 0, only center drawn
     
     ; --- PREPARE STACK FOR LOOP ---
-    push de ; Global Base Tile/Attr
-    push bc ; Global Center Y/X
-    push hl ; Global OAM Pointer (Updated)
+    push de ; Global Base Tile/Attr (SP+6)
+    push bc ; Global Center Y/X     (SP+4)
+    push hl ; Global OAM Pointer    (SP+2)
     
-    ; Calc Perp Vector
+    ; Calc Perpendicular Vector (for the wings)
     ld a, [wTemp] 
     ld e, a
     ld d, 0
@@ -257,166 +262,133 @@ draw_single_wave:
     ld a, [hl]
     ld c, a ; C = Perp X
     
-    push bc ; Global Perp Y/X
+    push bc ; Global Perp Y/X       (SP+0)
     
     ld a, [wWeaponWidth]
-    ld d, a ; D = Loop Counter (Max Width Level)
+    ld d, a ; D = Loop Counter (Starts at Max Width and goes down to 1)
     
-    .width_loop:
-        ; ---------------------------------------------------------
-        ; 1. CALCULATE OFFSET & CLAMPING
-        ; ---------------------------------------------------------
-        
-        ld e, d     ; E = Target Offset (1px spacing)
-        
-        ; Limit Calculation (Dynamic Growth)
-        push bc     ; Save Perp (Stack Depth: +2)
-        ld a, [wWeaponStep]
-        sub 8
-        jr c, .force_clamp_zero
-        
-        ld b, a     ; B = Limit
-        
-        ld a, e
-        cp b
-        jr c, .offset_ok
-        
-        ld a, b     ; Clamp
-        ld e, a
-        and a
-        jr z, .skip_wing_draw ; Hidden
-        
-        jr .offset_ok
+.width_loop:
+    ; --- A. OFFSET CALCULATION (SIMPLIFIED) -------------------------------------------------------
+    ; Old logic with "clamping" removed. 
+    ; Now the offset E is strictly tied to the loop index D.
+    ld e, d     ; Offset = Current Loop Index (e.g., 5, 4, 3, 2, 1)
+    
 
-        .force_clamp_zero:
-        xor a
-        ld e, a
-        jr .skip_wing_draw
+    ; --- B. TILE SELECTION (MORPHING) -------------------------------------------------------------
+    push de     ; Save Loop/Offset
+    push bc     ; Save Perp
+    
+    ; Determine Tile Modifier based on distance E
+    ; Keep edges looking "smaller" if you want, or remove for full blockiness.
+    ; Keeping it makes it look like a nice fading energy bar.
+    ld a, e     ; Get Offset
+    cp 3
+    jr c, .use_small
+    cp 6
+    jr c, .use_medium
+    
+    ; .use_full:
+    xor a       ; Modifier 0
+    jr .set_tile
+    
+.use_medium:
+    ld a, 3     ; Modifier 3
+    jr .set_tile
+    
+.use_small:
+    ld a, 6     ; Modifier 6
+    
+.set_tile:
+    ld b, a     ; B = Tile Modifier
+    
+    ; Load Base Tile from Stack (Global Tile at SP+10)
+    ld hl, sp+10 
+    inc hl       ; Point to High Byte (Tile ID)
+    ld a, [hl]   ; Load Base Tile
+    add b        ; Add Modifier
+    ld d, a      ; D = New Tile ID
+    
+    dec hl       ; Point to Low Byte (Attr)
+    ld a, [hl]   
+    ld e, a      ; E = Attr
 
-        .offset_ok:
-        pop bc      ; Restore Perp
-        
-        ; ---------------------------------------------------------
-        ; 2. TILE SELECTION (MORPHING)
-        ; ---------------------------------------------------------
-        push de     ; Save Loop/Offset
-        push bc     ; Save Perp
-        
-        ; Determine Tile Modifier based on distance E
-        ld a, e     ; Get Offset
-        cp 3
-        jr c, .use_small
-        cp 6
-        jr c, .use_medium
-        
-        ; .use_full:
-        xor a       ; Modifier 0
-        jr .set_tile
-        
-        .use_medium:
-        ld a, 3     ; Modifier 3
-        jr .set_tile
-        
-        .use_small:
-        ld a, 6     ; Modifier 6
-        
-        .set_tile:
-        ld b, a     ; B = Tile Modifier
-        
-        ; Load Base Tile from Stack (Global Tile at SP+10)
-        ld hl, sp+10 
-        inc hl       ; Point to High Byte (Tile ID)
-        ld a, [hl]   ; Load Base Tile
-        add b        ; Add Modifier
-        ld d, a      ; D = New Tile ID
-        
-        dec hl       ; Point to Low Byte (Attr)
-        ld a, [hl]   
-        ld e, a      ; E = Attr
-        
-        ; ---------------------------------------------------------
-        ; 3. DRAW WINGS
-        ; ---------------------------------------------------------
-        
-        ; Restore Offset E from stack (SP+2)
-        ld hl, sp+2 
-        ld a, [hl]
-        push de     ; Save Tile/Attr for Wing 2!
-        ld e, a     ; E = Offset
-        
-        
-        ; --- WING 1 (Positive) ---
-        ld hl, sp+3 ; Perp Y (Inside saved BC at SP+2)
-        ld a, [hl]  
-        call ApplyFactorE
-        ld b, a     ; Offset Y
-        
-        ld hl, sp+11 ; Global Center Y
-        ld a, [hl]
-        add b
-        ld b, a     ; Final Y
-        
-        ld hl, sp+2 ; Perp X (C)
-        ld a, [hl]  
-        call ApplyFactorE
-        ld c, a     ; Offset X
-        
-        ld hl, sp+10 ; Global Center X
-        ld a, [hl]
-        add c
-        ld c, a     ; Final X
-        
-        pop de      ; Recover Tile/Attr
-        push de     ; Save again
-        call WriteWingSprite_Helper
 
-        ; --- WING 2 (Negative) ---
-        
-        ; Restore Offset E
-        ld hl, sp+4 ; Offset DE is at +4 now
-        ld a, [hl]
-        ld e, a     
-        
-        ; Restore Perp
-        ld hl, sp+3 ; Perp Y (B) is at +3
-        ld a, [hl]  
-        cpl
-        inc a       
-        call ApplyFactorE
-        ld b, a
-        
-        ld hl, sp+11 ; Center Y
-        ld a, [hl]
-        add b
-        ld b, a     
+    ; --- C. DRAW WINGS ----------------------------------------------------------------------------
+    
+    ; Restore Offset E from stack (SP+2)
+    ld hl, sp+2 
+    ld a, [hl]
+    push de     ; Save Tile/Attr for Wing 2
+    ld e, a     ; E = Offset Amount
+    
+    
+    ; --- WING 1 (Positive Direction) ---
+    ld hl, sp+3 ; Perp Y (Inside saved BC at SP+2)
+    ld a, [hl]  
+    call ApplyFactorE
+    ld b, a     ; Offset Y
+    
+    ld hl, sp+11 ; Global Center Y
+    ld a, [hl]
+    add b
+    ld b, a     ; Final Y
+    
+    ld hl, sp+2 ; Perp X (C)
+    ld a, [hl]  
+    call ApplyFactorE
+    ld c, a     ; Offset X
+    
+    ld hl, sp+10 ; Global Center X
+    ld a, [hl]
+    add c
+    ld c, a     ; Final X
+    
+    pop de      ; Recover Tile/Attr
+    push de     ; Save again
+    call WriteWingSprite_Helper
+ 
 
-        ld hl, sp+2 ; Perp X (C)
-        ld a, [hl]  
-        cpl
-        inc a       
-        call ApplyFactorE
-        ld c, a
-        
-        ld hl, sp+10 ; Center X
-        ld a, [hl]
-        add c
-        ld c, a     
-        
-        pop de ; Restore Tile/Attr into D/E
-        call WriteWingSprite_Helper
-        
-        ; Restore Loop Stack
-        pop bc ; Pop Perp
-        pop de ; Pop Loop/Offset
-        
-        jr .next_iter
+    ; --- WING 2 (Negative Direction) ---
+    
+    ; Restore Offset E
+    ld hl, sp+4 ; Offset DE is at +4 now due to push de
+    ld a, [hl]
+    ld e, a     
+    
+    ; Invert Vector
+    ld hl, sp+3 ; Perp Y (B) is at +3
+    ld a, [hl]  
+    cpl
+    inc a       
+    call ApplyFactorE
+    ld b, a
+    
+    ld hl, sp+11 ; Center Y
+    ld a, [hl]
+    add b
+    ld b, a     
 
-        .skip_wing_draw:
-        pop bc ; Restore Perp
-        
-        .next_iter:
-        dec d
-        jp nz, .width_loop
+    ld hl, sp+2 ; Perp X (C)
+    ld a, [hl]  
+    cpl
+    inc a       
+    call ApplyFactorE
+    ld c, a
+    
+    ld hl, sp+10 ; Center X
+    ld a, [hl]
+    add c
+    ld c, a     
+    
+    pop de ; Restore Tile/Attr into D/E
+    call WriteWingSprite_Helper
+    
+    ; Restore Loop Stack
+    pop bc ; Pop Perp
+    pop de ; Pop Loop/Offset
+    
+    dec d
+    jp nz, .width_loop
 
     ; Cleanup Stack (4 Pushes)
     pop bc ; Perp
@@ -424,16 +396,14 @@ draw_single_wave:
     pop bc ; Center
     pop de ; Tile
     
-    .done_drawing:
+.done_drawing:
     pop bc ; Original Context
     ret
 
 
-; ----------------------------------------------------------------
-; HELPER FUNCTIONS (GLOBAL)
-; ----------------------------------------------------------------
 
 WriteWingSprite_Helper:
+; ======================================================================================================    
     push hl 
     
     ld hl, sp+10
@@ -455,7 +425,7 @@ WriteWingSprite_Helper:
     ld a, e
     ld [hli], a
     
-    .skip_write:
+.skip_write:
     ld d, h
     ld e, l
     ld hl, sp+10
@@ -468,39 +438,46 @@ WriteWingSprite_Helper:
 
 
 ApplyFactorToDist:
+; ======================================================================================================    
     and a
     jr z, .ret_zero
     bit 7, a
     jr nz, .ret_neg
     ld a, c
     ret
-    .ret_neg:
+
+.ret_neg:
     ld a, c
     cpl
     inc a
     ret
-    .ret_zero:
+
+.ret_zero:
     xor a
     ret
 
 ApplyFactorE:
+; ======================================================================================================    
     and a
     jr z, .ret_zero
     bit 7, a
     jr nz, .ret_neg_e
     ld a, e
     ret
-    .ret_neg_e:
+
+.ret_neg_e:
     ld a, e
     cpl
     inc a
     ret
-    .ret_zero:
+
+.ret_zero:
     xor a
     ret
 
 
 WriteSpriteToOAM:
+; ======================================================================================================    
     ld a, l
     cp 160
     ret nc      
@@ -515,11 +492,13 @@ WriteSpriteToOAM:
     ld [hli], a ; Attr
     ret
 
-; ----------------------------------------------------------------
-; LOOKUP TABLES
-; ----------------------------------------------------------------
+
+
+
+; --- LOOKUP TABLES ------------------------------------------------------------------------------------
 
 WaveDirTable:
+; ======================================================================================================    
     db  0,  1   ; 0 Right
     db -1,  1   ; 1 RightUp
     db -1,  0   ; 2 Up
@@ -529,7 +508,9 @@ WaveDirTable:
     db  1,  0   ; 6 Down
     db  1,  1   ; 7 RightDown
 
+
 WavePerpTable:
+; ======================================================================================================    
     db -1,  0   ; 0 Right -> Up
     db -1, -1   ; 1 RightUp -> TopLeft
     db  0, -1   ; 2 Up -> Left
@@ -539,9 +520,8 @@ WavePerpTable:
     db  0,  1   ; 6 Down -> Right
     db -1,  1   ; 7 RightDown -> TopRight
 
-; -------------------------------------------------------------
-; WAVE STYLE TABLE (FIXED ORIENTATION)
-; -------------------------------------------------------------
+
+
 WaveStyleTable:
     ; ID 30 = Horizontal (-), ID 31 = Vertical (|), ID 32 = Diag (\)
     
@@ -555,13 +535,11 @@ WaveStyleTable:
     db  WEAPON_TILE_D,  OAMF_XFLIP               ; 7 RightDown
 
 
-; ================================================================
-; VISUAL COLLISION CHECK
-; ================================================================
 
-DEF HIT_DIST EQU 8   
+
 
 check_visual_collision:
+; ======================================================================================================    
     ld a, [wWeaponActive]
     and a
     ret z
@@ -570,7 +548,7 @@ check_visual_collision:
     ld hl, wEnemyData
     ld de, _OAMRAM + 4 
 
-    .enemy_loop:
+.enemy_loop:
     push bc             
 
     ; --- 1. Check HP (Status) ---
@@ -583,7 +561,7 @@ check_visual_collision:
     or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
     jp z, .next_enemy   ; Wenn tot, ignorieren
 
-    ; --- NEW: Check Invincibility (iFrame) ---
+    ; --- Check Invincibility (iFrame) ---
     push hl
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc
@@ -592,6 +570,7 @@ check_visual_collision:
 
     or a                ; Check if Timer > 0
     jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
+
 
     ; --- 2. BROAD PHASE CHECK (Range Optimization) ---
     ; Only check detailed collision if enemy is close to player
@@ -604,7 +583,8 @@ check_visual_collision:
     jr z, .y_pos
     cpl
     inc a
-    .y_pos:
+
+.y_pos:
     cp 45               ; Safe Range (MaxDist 25 + Width + Buffer)
     jp nc, .next_enemy  ; Too far Y -> Skip
     
@@ -617,7 +597,8 @@ check_visual_collision:
     jr z, .x_pos
     cpl
     inc a
-    .x_pos:
+
+.x_pos:
     cp 45               ; Safe Range
     jp nc, .next_enemy  ; Too far X -> Skip
 
@@ -646,25 +627,31 @@ check_visual_collision:
     and a
     jp z, .next_enemy   ; Kein Treffer -> Weiter
 
-    ; ==========================
-    ; TREFFER! (HIT)
-    ; ==========================
-    
-    ; 1. HP verringern (Damage)
+
+    ; --- HIT ------------------------------------------------------------------------------------------
+
+    ; 1. Apply Damage
     push hl
     ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
+
+    ; --- Use Variable Damage ---
+    push hl                 ; Save pointer to HP
+    ld hl, wPlayerDamage    ; Load address of Damage var
+    ld b, [hl]              ; Load Damage value into B
+    pop hl                  ; Restore pointer to HP
     
-    ld a, [hl]          ; Load Current HP
-    sub PLAYER_DAMAGE
+    ld a, [hl]              ; Load Current Enemy HP
+    sub b                   ; Subtract Player Damage
+
     jr nc, .no_underflow
     xor a               ; If Carry (Underflow), set to 0 (Saturation)
     
-    .no_underflow:
+.no_underflow:
     ld [hl], a          ; Store new HP
     pop hl
 
-    ; --- NEW: Set Invincibility Timer ---
+    ; --- Set Invincibility Timer ---
     ; If enemy is still alive, give him iFrames so the wave doesn't hit him 60x per second
     or a                ; Check if HP == 0
     jr z, .is_dead
@@ -679,6 +666,8 @@ check_visual_collision:
 
 .is_dead:
 
+    push hl 
+
     ; --- 1. ADD XP ---
     ld hl, wPlayerXP
     ld a, [hl]
@@ -688,78 +677,49 @@ check_visual_collision:
     adc 0
     ld [hl], a          ; Store High (HL is now wPlayerXP+1)
 
-    ; --- 2. CHECK LEVEL UP ---
+    ; --- 2. CHECK LEVEL UP (Visual Only) ---
     ; Compare wPlayerXP vs wPlayerXPGoal (16-bit)
     
-    ; Load Goal High
     ld a, [wPlayerXPGoal+1]
     ld b, a
-    ; Compare XP High vs Goal High
     ld a, [hl]          ; XP High
     cp b
-    jr c, .skip_level_up        ; XP High < Goal High -> No Level Up
-    jr nz, .do_level_up         ; XP High > Goal High -> Level Up!
+    jr c, .restore_and_skip_trigger
+    jr nz, .trigger_timer
 
-    ; High bytes are equal, check Low
     ld a, [wPlayerXPGoal]
     ld b, a
-    ld a, [wPlayerXP]   ; Need to reload XP Low from variable
+    ld a, [wPlayerXP]   ; Reload XP Low
     cp b
-    jr c, .skip_level_up        ; XP Low < Goal Low -> No Level Up
+    jr c, .restore_and_skip_trigger
 
-    ; --- 3. LEVEL UP ROUTINE ---
-    .do_level_up:
-    
-    ; A) Reset XP (Overflow method: XP = XP - Goal)
-    ; This ensures we keep extra XP gained (carry over)
-    ld hl, wPlayerXP
-    ld a, [hl]
-    ld bc, wPlayerXPGoal
-    ld a, [bc]          ; Load Goal Low
-    ld e, a
-    inc bc
-    ld a, [bc]          ; Load Goal High
-    ld d, a
-    
-    ld a, [hl]          ; Load XP Low
-    sub e
-    ld [hli], a         ; Store New XP Low
-    ld a, [hl]          ; Load XP High
-    sbc d
-    ld [hl], a          ; Store New XP High
-    
-    ; B) Increase Level
-    ld a, [wPlayerLevel]
-    inc a
-    ld [wPlayerLevel], a
-    
-    ; C) Increase Goal (Difficulty Curve)
-    ; For now: Add constant to Goal
-    ld hl, wPlayerXPGoal
-    ld a, [hl]
-    add LEVEL_XP_INCREASE
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
+    ; --- 3. TRIGGER DELAY TIMER ---
+.trigger_timer:
+    ; Check if already triggered
+    ld a, [wLevelUpTimer]
+    and a
+    jr nz, .restore_and_skip_trigger
 
-    ; ==================================================================================
-    ; FIX: SAVE FITNESS OF LAST ENEMY
-    ; Because init_enemies wipes everything, we must save this enemy's fitness manually
-    ; before calling evaluate_generation.
-    ; ==================================================================================
-    ; (Restore HL to Enemy Pointer HP for logic consistency, though we use stack below)
-    pop hl 
-    push hl
+    ; Set Delay (60 Frames = 1 Second)
+    ld a, 60
+    ld [wLevelUpTimer], a
 
-    push bc
-    push de
+    ; NOTE: We do NOT reset XP here. We do NOT evolve here.
+    
+.restore_and_skip_trigger:
+    pop hl              ; RESTORE ENEMY POINTER (Important!)
 
-    ; 1. Calculate Enemy Start (HL is currently pointing to HP Offset from logic above .is_dead)
-    ld bc, -OFF_ENEMY_CURRENT_HP
-    add hl, bc      ; HL = Enemy Start
+
+    ; --- SAVE FITNESS OF DYING ENEMY ------------------------------------------------------------------
+    ; HL now correctly points to the Enemy Start again
+    
+    push hl ; Save HP Ptr for later (Respawn Logic)
+    push bc ; Save Loop Counter
+    push de ; Save OAM Ptr
+
+    ; 1. DE = Enemy Start (Copy HL)
     ld d, h
-    ld e, l         ; DE = Enemy Start
+    ld e, l
 
     ; 2. Get Tile ID / Genome Index (Offset 15)
     ld bc, OFF_ENEMY_GENE_TILE
@@ -788,7 +748,7 @@ check_visual_collision:
     ld c, [hl]      ; High
     pop hl          ; Restore Genome Ptr
 
-    ; 5. Add to Sum (Ignore Count limit here to be safe/fast)
+    ; 5. Add to Sum
     ld de, OFF_GENOME_FITNESS_SUM
     add hl, de
     ld a, [hl]
@@ -798,29 +758,19 @@ check_visual_collision:
     adc c
     ld [hl], a
 
-    pop de
-    pop bc
-    pop hl
-    ; ==================================================================================
-    
-    ; --- GENERATION COMPLETE (EVOLUTION) ---
-    ; This now only happens on Level Up!
-    call evaluate_generation
-    call mutate_genome
-    call init_enemies
-    
-    pop bc                  ; Restore Loop Counter
-    ret                     ; Abort loop and return (Stack Trick from original code)
-    
-    .skip_level_up:
+    pop de  ; Restore OAM Ptr
+    pop bc  ; Restore Loop Counter
+    pop hl  ; Restore Enemy Start Ptr
 
-    ; 3. If HP == 0 -> Hide Sprite + set timer
+    
+.skip_level_up:
+    ; 3. If HP == 0 -> Hide Sprite + set respawn timer
     xor a
     ld [de], a          ; Hide from OAM
 
     ; --- Init Respawn Timer ---
-    ; HL points to wEnemyData Start here (because of the pop hl above)
-    push hl             ; Save HL (Start) needed for loop
+    ; HL points to Enemy Start here
+    push hl             ; Save HL (Start) needed for next_enemy math
     ld bc, OFF_ENEMY_STATE
     add hl, bc          ; Go to Offset 7
     ld a, ENEMY_RESPAWN_DELAY
@@ -828,7 +778,7 @@ check_visual_collision:
     pop hl              ; Restore HL (Start)
 
 
-    .next_enemy:
+.next_enemy:
     ld bc, ENEMY_STRUCT_SIZE
     add hl, bc          
     
@@ -853,7 +803,7 @@ scan_for_weapon_hit:
     
     ld e, a             ; Loop Counter
 
-    .search_loop:
+.search_loop:
     inc hl
     inc hl              
     ld a, [hl]
@@ -867,14 +817,15 @@ scan_for_weapon_hit:
     
     jr .check_dist
 
-    .check_dist:
+.check_dist:
     ld a, [hli]       
     sub b             
     bit 7, a
     jr z, .pos_y
     cpl
     inc a
-    .pos_y:
+
+.pos_y:
     cp HIT_DIST
     jr nc, .miss_candidate_x
 
@@ -884,17 +835,18 @@ scan_for_weapon_hit:
     jr z, .pos_x
     cpl
     inc a
-    .pos_x:
+
+.pos_x:
     cp HIT_DIST
     jr nc, .miss_candidate_x
 
     ld a, 1
     ret
 
-    .miss_candidate_x:
+.miss_candidate_x:
     dec hl            
 
-    .next_candidate:
+.next_candidate:
     dec hl
     dec hl
     dec hl
@@ -906,10 +858,10 @@ scan_for_weapon_hit:
     ret
 
 
-; ==============================================================================
-; AUTO-AIM LOGIC (FIXED FOR WRAPPING WORLD)
-; ==============================================================================
+
+
 GetNearestEnemyDir:
+; ======================================================================================================    
     ld a, [wPlayerDir]
     ld [wTemp], a       
     
@@ -932,11 +884,10 @@ GetNearestEnemyDir:
     pop hl              ; Restore Enemy Ptr -> HL
     push hl             ; Save it back
 
-    ; =========================================================================
-    ; 8-BIT WRAPPING MATH FOR DISTANCE
+
+    ; --- 8-BIT WRAPPING MATH FOR DISTANCE -------------------------------------------------------------
     ; We treat the world as a 256x256 Torus.
     ; Distance = Abs(Enemy - Player) using 8-bit signed interpretation
-    ; =========================================================================
 
     ; --- Y Calculation ---
     ld a, [hli]         ; Y Low -> HL points to Y High
@@ -951,7 +902,8 @@ GetNearestEnemyDir:
     jr z, .dy_pos
     cpl
     inc a
-    .dy_pos:
+
+.dy_pos:
     ld e, a             ; E = Abs(dy) 8-bit
 
     ; --- X Calculation ---
@@ -967,7 +919,8 @@ GetNearestEnemyDir:
     jr z, .dx_pos
     cpl
     inc a
-    .dx_pos:
+
+.dx_pos:
     ld d, a             ; D = Abs(dx) 8-bit
 
 
@@ -994,12 +947,12 @@ GetNearestEnemyDir:
     
     ; Fall through to .next_enemy
 
-    .next_enemy:
+.next_enemy:
     pop hl              ; Restore EnemyPtr
     ld de, ENEMY_STRUCT_SIZE
     add hl, de          
     
-    ; --- FIX: Restore Counter (C) but KEEP updated MinDist (B) ---
+    ; --- Restore Counter (C) but KEEP updated MinDist (B) ---
     pop de              ; D = Old B, E = Old C
     ld c, e             ; Restore C (Counter) from Stack
     ; We ignore D (Old MinDist) and keep B (Current MinDist)
@@ -1012,6 +965,7 @@ GetNearestEnemyDir:
 
 
 CalcAngleToEnemy:
+; ======================================================================================================    
     ; HL points to Enemy Struct (Byte 0)
     ld a, [hli]         ; Y Low
     ld e, a
@@ -1037,7 +991,8 @@ CalcAngleToEnemy:
     jr z, .abs_y_done
     cpl
     inc a
-    .abs_y_done:
+
+.abs_y_done:
     ld d, a             ; D = Abs(dy)
     
     ld a, c
@@ -1045,7 +1000,8 @@ CalcAngleToEnemy:
     jr z, .abs_x_done
     cpl
     inc a
-    .abs_x_done:
+
+.abs_x_done:
     ld h, a             ; H = Abs(dx)
 
     ld a, h
@@ -1090,7 +1046,7 @@ CalcAngleToEnemy:
     ld a, DIR_LEFT_DOWN
     ret
 
-    .diag_north:
+.diag_north:
     bit 7, c            
     jr nz, .ul
     ld a, DIR_RIGHT_UP
@@ -1100,11 +1056,11 @@ CalcAngleToEnemy:
     ret
 
 
-; ==============================================================================
-; TILE DATA (1 PIXEL WIDTH)
-; ==============================================================================
+
+; --- Tiles --------------------------------------------------------------------------------------------
 
 weapon_tiles_start:
+; ======================================================================================================
     ; --- TILE 7: Horizontal FULL (1px wide) ---
     dw `00000000
     dw `00000000
@@ -1194,5 +1150,4 @@ weapon_tiles_start:
     dw `00000000
     dw `00000000
     dw `00000000
-
 weapon_tiles_end:
