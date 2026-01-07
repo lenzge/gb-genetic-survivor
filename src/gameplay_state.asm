@@ -50,64 +50,27 @@ init_gameplay_state:
     call memcopy
 
 
-
     ; --- Setup Window Map (HUD) -----------------------------------------------------------------------
     ; We use the Window Layer at _SCRN1 ($9C00).
     
     ; --- Clear Window Map with Empty Tile ---
-    ld a, 8                 ; Tile ID Empty Tile
+    ld a, 42                ; Tile ID Empty Bar (Background for HUD)
     ld hl, _SCRN1           ; $9C00 (Window Map Start)
     ld bc, 1024             ; Clear whole map (32x32)
     call memfill
 
 
-    ; --- Setup Row 1: HP BAR (Dynamic) ---
-
+    ; --- Setup Row 1: HP BAR Static Elements ---
     ld hl, _SCRN1   ; Position: Start of Window Map (_SCRN1)
-    
     ld a, 40        ; Tile ID "HP" Logo
     ld [hli], a     ; Draw HP Logo
-    
-    ; --- Init Empty Bar segments ---
-    ld c, 18        ; max.18 Segments
-    ld a, 42        ; Tile ID Empty HP Bar
-    .init_hp_loop:
-    ld [hli], a
-    dec c
-    jr nz, .init_hp_loop
 
 
-    ; --- Setup Row 2: XP BAR ---
-    ; TODO: For now XP Bar is only a placeholder till XP system is implemented
-
-    ld hl, _SCRN1 + 32  ; +32 = Next Row
-    
-    ; 'Lvl'
-    ld a, 43        ; ID
+    ; --- Setup Row 2: XP BAR Static Elements ---
+    ld hl, _SCRN1 + 32  ; +32 = Start of 2nd Row in Window Map
+    ld a, 43        ; Tile ID 'Lvl' Logo
     ld [hli], a     
-
-    ; --- XP Bar Left Cap ---
-    ld a, 44        ; ID
-    ld [hli], a
-    
-    ; Middle Full Segments
-    ld a, 45        ; ID
-    ld b, 12        ; Amount of segments to draw (Empty+Full = max.16 Segments)
-    .xp_full_loop:
-    ld [hli], a
-    dec b
-    jr nz, .xp_full_loop
-
-    ; Middle Empty Segments
-    ld a, 46        ; ID (tile_xp_middle_empty)
-    ld b, 4         ; Amount of segments to draw (Empty+Full = max.16 Segments)
-    .xp_empty_loop:
-    ld [hli], a
-    dec b
-    jr nz, .xp_empty_loop
-
-    ; --- Draw XP Right Cap ---
-    ld a, 47        ; ID (tile_xp_cap_right_empty)
+    ld a, 44        ; Tile ID XP Bar Left Cap
     ld [hli], a
 
 
@@ -119,7 +82,6 @@ init_gameplay_state:
     ; rWX = 7 is Hardware Zero
     ld a, 8                       
     ld [rWX], a     ; rWX = 8 adds 1 pixel of padding to the left  
-
 
 
     ; --- Init Variables -------------------------------------------------------------------------------
@@ -143,10 +105,24 @@ init_gameplay_state:
     xor a
     ld [wPlayerInvTimer], a 
 
+    ; --- Init XP System ---
+    xor a
+    ld [wPlayerXP], a       ; XP = 0
+    ld [wPlayerXP+1], a
+    
+    ld a, 1
+    ld [wPlayerLevel], a    ; Level = 1
+    
+    ld a, PLAYER_START_XP_GOAL
+    ld [wPlayerXPGoal], a   ; Goal Low Byte
+    xor a
+    ld [wPlayerXPGoal+1], a ; Goal High Byte
+
     call init_weapon
     
 
     ; --- Clear OAM RAM ---
+    ; Crucial: Sets all Y positions to 0 (Hidden) until drawn
     ld a, 0
     ld b, 160               
     ld hl, _OAMRAM          
@@ -164,7 +140,8 @@ init_gameplay_state:
     ; --- Set palettes ---
     ld a, %11100100         
     ld [rBGP], a            
-    ld [rOBP0], a            
+    ld [rOBP0], a           
+    ld [rOBP1], a           ; Safety: Init Palette 1 too
 
 
     ; --- LCD on ---
@@ -180,7 +157,11 @@ init_gameplay_state:
     ld a, PLAYER_MOVE_ANIM_SPEED  
     ld [wPlayerAnimTimer], a
 
-ret
+    ; --- CRITICAL: Init Camera Once ---
+    ; So we don't start with Camera at 0,0 which hides sprites
+    call update_camera_variables
+
+    ret
 
 
 
@@ -194,11 +175,8 @@ update_gameplay_state:
     call update_enemies   
     call update_camera_variables 
 
-    ; --- Sprite Preparation ---
-    ld hl, _OAMRAM
+    ; --- Sprite Preparation (Update Shadow OAM) ---
     call draw_player
-    
-    ld hl, _OAMRAM + (39 * 4)   
     call draw_enemies
     call draw_weapon
     call check_visual_collision
@@ -211,26 +189,30 @@ update_gameplay_state:
     jr c, .wait_vblank
 
 
-    ; --- Copy sprites ---
+    ; --- Copy sprites (DMA Transfer) ---
+    ; This copies Shadow OAM ($C000) to Hardware OAM ($FE00)
+    ; Must happen in VBlank!
     call _HRAM          
 
     call update_camera_hardware 
 
-    ; --- Draw HUD ---
+    ; --- Draw HUD (HP & XP) ---
     call draw_hud
 
-ret
+    ret
 
 
 
 
-; Draws the health bar dynamically based on wPlayerHP and wPlayerMaxHP
+; Draws the health bar AND XP bar dynamically
 draw_hud:
 ; ======================================================================================================
 
-; Variant A: Each segment is 10 HP (max.180 HP)
-
-    ; --- PHASE 1: Calculate Number of Full Segments ---
+    ; --------------------------------------------------------------------------
+    ; PART 1: HP BAR
+    ; --------------------------------------------------------------------------
+    
+    ; --- Calculate Number of Full Segments ---
     ; Segments = CurrentHP / 10
     ld a, [wPlayerHP]       ; Load current HP
     ld c, 0                 ; Init Counter (C)
@@ -243,53 +225,152 @@ draw_hud:
     
     .count_finished:
 
-
-    ; --- PHASE 2: Limit Check ---
-    ; Ensure we don't draw more segments than the bar has (18)
+    ; --- Limit Check ---
     ld a, c         ; Load calculated count
     cp 19           ; Check if count < 19
     jr c, .limit_ok ; If valid, jump
     ld c, 18        ; Clamp to max 18 segments
     
-    .limit_ok:      ; RESULT: Register C now holds the number of segments to draw
+    .limit_ok:      ; C = Segments to draw
 
 
-    ; --- PHASE 3: Draw Segments from RIGHT to LEFT ---
-    ; We iterate from 18 down to 1
-    ; Last segment is at _SCRN1 + 18 (Logo is at 0, Segments at 1-18)
+    ; --- Draw HP Segments from RIGHT to LEFT ---
+    ; Last segment is at _SCRN1 + 18 
+    ld hl, _SCRN1 + 18      
+    ld b, 18                ; Loop counter (18 Segments)
+
+    .draw_hp_loop:
+    ld a, b                 ; Load current loop index 
+    cp c                    ; Compare with filled amount 
+    jr z, .draw_full_hp     
+    jr c, .draw_full_hp     
+
+    ; Empty Segment
+    ld a, 42                
+    jr .write_tile_hp
+
+    ; Full Segment
+    .draw_full_hp:
+    ld a, 41                
+
+    .write_tile_hp:
+    ld d, a                 ; Store ID
     
-    ld hl, _SCRN1 + 18      ; HL points to the RIGHTMOST tile of the HP bar
-    ld b, 18                ; Loop counter (Total length of bar)
-
-    .draw_segment_loop:
-    ld a, b                 ; Load current loop index (18 down to 1)
-    cp c                    ; Compare with filled amount (C)
-    jr z, .draw_full        ; If Index == FilledAmount, draw FULL
-    jr c, .draw_full        ; If Index < FilledAmount, draw FULL
-
-
-    ; --- Case A: Draw EMPTY Segment ---
-    ld a, 42                ; Load Tile ID for Empty Bar
-    jr .write_tile
-
-    ; --- Case B: Draw FULL Segment ---
-    .draw_full:
-    ld a, 41                ; Load Tile ID for Full Bar
-
-    .write_tile:
-    ld d, a                 ; Store ID temporarily
-    
-    ; --- SAFE VRAM ACCESS ---
-    .wait_for_vram:
+    ; VRAM Wait
     ldh a, [rSTAT]          
     and 2                   
-    jr nz, .wait_for_vram   
+    jr nz, .write_tile_hp   
     
     ld a, d                 
     ld [hld], a             ; Write tile and move Left
     
     dec b                   
-    jr nz, .draw_segment_loop 
+    jr nz, .draw_hp_loop 
+
+
+    ; --------------------------------------------------------------------------
+    ; PART 2: XP BAR (Moved here to update every frame!)
+    ; --------------------------------------------------------------------------
+    
+    ; 1. CALCULATE SEGMENTS (16 Total)
+    ; SegmentSize = wPlayerXPGoal / 16
+    ; FilledSegments = wPlayerXP / SegmentSize
+
+    ; A) Calculate Segment Size (Goal >> 4)
+    ld a, [wPlayerXPGoal]
+    ld c, a
+    ld a, [wPlayerXPGoal+1]
+    ld b, a
+    
+    ; Shift Right 4 times (Divide 16-bit BC by 16)
+    srl b
+    rr c
+    srl b
+    rr c
+    srl b
+    rr c
+    srl b
+    rr c
+    ; BC now holds "XP per Segment" (Step Size)
+    
+    ; Safety: If Step Size is 0, set to 1
+    ld a, b
+    or c
+    jr nz, .step_ok_xp
+    inc c
+    .step_ok_xp:
+    
+    ; B) Calculate Filled Count
+    ld a, [wPlayerXP]
+    ld l, a
+    ld a, [wPlayerXP+1]
+    ld h, a
+    
+    ld d, 0         ; D = Filled Segments Count
+
+    .calc_xp_loop:
+    ld a, l
+    sub c
+    ld l, a
+    ld a, h
+    sbc b
+    ld h, a
+    
+    jr c, .calc_xp_done ; Underflow -> Done
+    inc d               
+    ld a, d
+    cp 16               
+    jr c, .calc_xp_loop
+    ld d, 16            ; Clamp at 16
+    
+    .calc_xp_done:
+    ; D = Number of FULL segments
+    
+    ; 2. DRAW XP SEGMENTS (Left to Right)
+    ; Start after 'Lvl' logo (32) and Left Cap (33) -> Start at 34
+    ld hl, _SCRN1 + 34
+    
+    ld b, 0         ; Loop Counter
+
+    .draw_xp_loop:
+    ld a, b
+    cp d            ; Compare Current (B) with Filled (D)
+    jr nc, .draw_empty_xp
+    
+    ; Draw Full (ID 45)
+    ld a, 45
+    jr .push_tile_xp
+    
+    .draw_empty_xp:
+    ; Draw Empty (ID 46)
+    ld a, 46
+    
+    .push_tile_xp:
+    ld e, a         ; Store ID
+    
+    ; VRAM Wait
+    .wait_vram_xp:
+    ldh a, [rSTAT]
+    and 2
+    jr nz, .wait_vram_xp
+    
+    ld a, e
+    ld [hli], a     ; Write tile
+    
+    inc b
+    ld a, b
+    cp 16
+    jr c, .draw_xp_loop
+
+    ; 3. Draw Right Cap
+    ; VRAM Wait
+    .wait_cap:
+    ldh a, [rSTAT]
+    and 2
+    jr nz, .wait_cap
+    
+    ld a, 47        
+    ld [hli], a
 
     ret
 

@@ -93,6 +93,11 @@ DEF DIR_LEFT_DOWN   EQU 5
 DEF DIR_DOWN        EQU 6
 DEF DIR_RIGHT_DOWN  EQU 7
 
+; XP System Constants
+DEF PLAYER_START_XP_GOAL    EQU 50  ; XP needed for Level 1 -> 2
+DEF ENEMY_XP_VAL            EQU 10  ; XP gained per kill
+DEF LEVEL_XP_INCREASE       EQU 25  ; Simple linear increase per level for now
+
 
 ; Weapon constants
 ; ======================================================================================================

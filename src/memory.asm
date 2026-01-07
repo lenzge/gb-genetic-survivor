@@ -67,6 +67,12 @@ wPlayerHP:       ds 1      ; Health
 wPlayerMaxHP:    ds 1      ; Max HP
 wPlayerInvTimer: ds 1      ; If > 0, player has iFrame(invincibility)
 
+; --- XP System ---
+wPlayerXP:       ds 2      ; 16-bit Current XP (Low, High)
+wPlayerXPGoal:   ds 2      ; 16-bit XP needed for next level (Low, High)
+wPlayerLevel:    ds 1      ; Current Level (Starts at 1)
+
+
 
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
 wCameraY: ds 2 ; 16-bit camera position (Top-Left corner of screen in World)

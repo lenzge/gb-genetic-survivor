@@ -644,7 +644,7 @@ check_visual_collision:
 
     ld a, b             
     and a
-    jr z, .next_enemy   ; Kein Treffer -> Weiter
+    jp z, .next_enemy   ; Kein Treffer -> Weiter
 
     ; ==========================
     ; TREFFER! (HIT)
@@ -675,29 +675,87 @@ check_visual_collision:
     ld a, ENEMY_HIT_FRAMES  ; 10 Frames
     ld [hl], a
     pop hl
-    jr .next_enemy      ; Weiter zum nächsten Gegner
+    jp .next_enemy      ; Weiter zum nächsten Gegner
 
-     .is_dead:
+.is_dead:
 
-    ; --- Count Kill ---
-    ld a, [wKillCount]
-    inc a
-    ld [wKillCount], a
+    ; --- 1. ADD XP ---
+    ld hl, wPlayerXP
+    ld a, [hl]
+    add ENEMY_XP_VAL
+    ld [hli], a         ; Store Low
+    ld a, [hl]
+    adc 0
+    ld [hl], a          ; Store High (HL is now wPlayerXP+1)
+
+    ; --- 2. CHECK LEVEL UP ---
+    ; Compare wPlayerXP vs wPlayerXPGoal (16-bit)
     
-    cp KILL_COUNT_GOAL
-    jr c, .skip_generation_reset
+    ; Load Goal High
+    ld a, [wPlayerXPGoal+1]
+    ld b, a
+    ; Compare XP High vs Goal High
+    ld a, [hl]          ; XP High
+    cp b
+    jr c, .skip_level_up        ; XP High < Goal High -> No Level Up
+    jr nz, .do_level_up         ; XP High > Goal High -> Level Up!
+
+    ; High bytes are equal, check Low
+    ld a, [wPlayerXPGoal]
+    ld b, a
+    ld a, [wPlayerXP]   ; Need to reload XP Low from variable
+    cp b
+    jr c, .skip_level_up        ; XP Low < Goal Low -> No Level Up
+
+    ; --- 3. LEVEL UP ROUTINE ---
+    .do_level_up:
+    
+    ; A) Reset XP (Overflow method: XP = XP - Goal)
+    ; This ensures we keep extra XP gained (carry over)
+    ld hl, wPlayerXP
+    ld a, [hl]
+    ld bc, wPlayerXPGoal
+    ld a, [bc]          ; Load Goal Low
+    ld e, a
+    inc bc
+    ld a, [bc]          ; Load Goal High
+    ld d, a
+    
+    ld a, [hl]          ; Load XP Low
+    sub e
+    ld [hli], a         ; Store New XP Low
+    ld a, [hl]          ; Load XP High
+    sbc d
+    ld [hl], a          ; Store New XP High
+    
+    ; B) Increase Level
+    ld a, [wPlayerLevel]
+    inc a
+    ld [wPlayerLevel], a
+    
+    ; C) Increase Goal (Difficulty Curve)
+    ; For now: Add constant to Goal
+    ld hl, wPlayerXPGoal
+    ld a, [hl]
+    add LEVEL_XP_INCREASE
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
 
     ; ==================================================================================
     ; FIX: SAVE FITNESS OF LAST ENEMY
     ; Because init_enemies wipes everything, we must save this enemy's fitness manually
     ; before calling evaluate_generation.
-    ; HL currently points to OFF_ENEMY_CURRENT_HP (Offset 6).
     ; ==================================================================================
+    ; (Restore HL to Enemy Pointer HP for logic consistency, though we use stack below)
+    pop hl 
     push hl
+
     push bc
     push de
 
-    ; 1. Calculate Enemy Start (HL - 6)
+    ; 1. Calculate Enemy Start (HL is currently pointing to HP Offset from logic above .is_dead)
     ld bc, -OFF_ENEMY_CURRENT_HP
     add hl, bc      ; HL = Enemy Start
     ld d, h
@@ -745,19 +803,16 @@ check_visual_collision:
     pop hl
     ; ==================================================================================
     
-    ; --- GENERATION COMPLETE ---
+    ; --- GENERATION COMPLETE (EVOLUTION) ---
+    ; This now only happens on Level Up!
     call evaluate_generation
     call mutate_genome
-    ; TODO: Add Level Up Logic Here (e.g. increase player stats, visual effect, etc.)
     call init_enemies
     
-    xor a
-    ld [wKillCount], a
-    
     pop bc                  ; Restore Loop Counter
-    ret                     ; Abort loop and return
+    ret                     ; Abort loop and return (Stack Trick from original code)
     
-    .skip_generation_reset:
+    .skip_level_up:
 
     ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a
