@@ -22,10 +22,13 @@ SECTION "ShadowOAM", WRAM0[_OAMRAM]
 ; ======================================================================================================
 SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
+wTemp2:         ds 1    ; Temporary byte 2
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
+wKillCount:     ds 1    ; Counter for killed enemies
 
 wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
+wPlayerDiagCounter: ds 1 ; Counter for player diagonal movespeed
 
 
 
@@ -34,6 +37,11 @@ wCurKeys: ds 1    ; Keys currently held down
 wNewKeys: ds 1    ; Keys pressed THIS frame (not held)
 
     
+; Genome data
+; ======================================================================================================
+SECTION "Genomes", WRAM0[GENOME_BASE]            ; Reserve memory block for all genomes
+wGenomeData: ds GENOME_COUNT * GENOME_STRUCT_SIZE
+
 
 ; Enemy data
 ; ======================================================================================================
@@ -83,3 +91,4 @@ wWeaponBaseDir:     ds 1      ; Snapshot: Which way was player facing when attac
 wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword this frame
   
 wWeaponWidth:       ds 1      ; 0 = Normal, 1 = +Half, 2 = +Full, etc.
+wWeaponSpriteCount: ds 1      ; Number of active weapon sprites (for collision optimization)

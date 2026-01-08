@@ -132,11 +132,29 @@ draw_weapon:
     call draw_single_wave
 
     .done:
+    ; --- NEW: Calculate Sprite Count ---
+    ; HL points to next free slot. Start was _OAMRAM + 80.
+    ; Count = (HL - (_OAMRAM + 80)) / 4
+    
+    push hl
+    ld de, -(_OAMRAM + 80)
+    add hl, de          ; HL = Byte Offset
+    srl h
+    rr l                ; / 2
+    srl h
+    rr l                ; / 4
+    ld a, l
+    ld [wWeaponSpriteCount], a
+    pop hl
+    
     ret
 
 ; --- HIDE LOGIC ---
     ; Delete OAM Slots of weapon
     .hide_weapon:
+    xor a
+    ld [wWeaponSpriteCount], a  ; Reset count
+    
     ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
     ld b, 20                  ; Delete 20 sprites (safety buffer)
     xor a
@@ -525,16 +543,16 @@ WavePerpTable:
 ; WAVE STYLE TABLE (FIXED ORIENTATION)
 ; -------------------------------------------------------------
 WaveStyleTable:
-    ; ID 7 = Horizontal (-), ID 8 = Vertical (|), ID 9 = Diag (\)
+    ; ID 30 = Horizontal (-), ID 31 = Vertical (|), ID 32 = Diag (\)
     
-    db  8,              0                        ; 0 Right -> Use VERTICAL (8)
-    db  9,              0                        ; 1 RightUp
-    db  7,              0                        ; 2 Up    -> Use HORIZONTAL (7)
-    db  9,              OAMF_XFLIP               ; 3 LeftUp
-    db  8,              0                        ; 4 Left  -> Use VERTICAL (8)
-    db  9,              0                        ; 5 LeftDown
-    db  7,              0                        ; 6 Down  -> Use HORIZONTAL (7)
-    db  9,              OAMF_XFLIP               ; 7 RightDown
+    db  WEAPON_TILE_V,  0                        ; 0 Right -> Use VERTICAL
+    db  WEAPON_TILE_D,  0                        ; 1 RightUp
+    db  WEAPON_TILE_H,  0                        ; 2 Up    -> Use HORIZONTAL
+    db  WEAPON_TILE_D,  OAMF_XFLIP               ; 3 LeftUp
+    db  WEAPON_TILE_V,  0                        ; 4 Left  -> Use VERTICAL
+    db  WEAPON_TILE_D,  0                        ; 5 LeftDown
+    db  WEAPON_TILE_H,  0                        ; 6 Down  -> Use HORIZONTAL
+    db  WEAPON_TILE_D,  OAMF_XFLIP               ; 7 RightDown
 
 
 ; ================================================================
@@ -575,7 +593,36 @@ check_visual_collision:
     or a                ; Check if Timer > 0
     jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
 
-    ; --- 2. Check OAM Overlap ---
+    ; --- 2. BROAD PHASE CHECK (Range Optimization) ---
+    ; Only check detailed collision if enemy is close to player
+    ; Player is always at PLAYER_RENDER_Y/X (84, 84)
+    ; Max Weapon Range is ~30-40 pixels
+    
+    ld a, [de]          ; Load Enemy Screen Y
+    sub PLAYER_RENDER_Y
+    bit 7, a            ; Check sign (abs)
+    jr z, .y_pos
+    cpl
+    inc a
+    .y_pos:
+    cp 45               ; Safe Range (MaxDist 25 + Width + Buffer)
+    jp nc, .next_enemy  ; Too far Y -> Skip
+    
+    inc de
+    ld a, [de]          ; Load Enemy Screen X
+    dec de              ; Restore DE to Y
+    
+    sub PLAYER_RENDER_X
+    bit 7, a
+    jr z, .x_pos
+    cpl
+    inc a
+    .x_pos:
+    cp 45               ; Safe Range
+    jp nc, .next_enemy  ; Too far X -> Skip
+
+
+    ; --- 3. Check OAM Overlap (Detailed) ---
     ld a, [de]          
     and a
     jp z, .next_enemy   
@@ -630,7 +677,87 @@ check_visual_collision:
     pop hl
     jr .next_enemy      ; Weiter zum nächsten Gegner
 
-    .is_dead:
+     .is_dead:
+
+    ; --- Count Kill ---
+    ld a, [wKillCount]
+    inc a
+    ld [wKillCount], a
+    
+    cp KILL_COUNT_GOAL
+    jr c, .skip_generation_reset
+
+    ; ==================================================================================
+    ; FIX: SAVE FITNESS OF LAST ENEMY
+    ; Because init_enemies wipes everything, we must save this enemy's fitness manually
+    ; before calling evaluate_generation.
+    ; HL currently points to OFF_ENEMY_CURRENT_HP (Offset 6).
+    ; ==================================================================================
+    push hl
+    push bc
+    push de
+
+    ; 1. Calculate Enemy Start (HL - 6)
+    ld bc, -OFF_ENEMY_CURRENT_HP
+    add hl, bc      ; HL = Enemy Start
+    ld d, h
+    ld e, l         ; DE = Enemy Start
+
+    ; 2. Get Tile ID / Genome Index (Offset 15)
+    ld bc, OFF_ENEMY_GENE_TILE
+    add hl, bc
+    ld a, [hl]      ; A = Genome Index
+
+    ; 3. Calculate Genome Address: GENOME_BASE + (A * 11)
+    ld l, a
+    ld h, 0
+    ld b, h
+    ld c, l
+    add hl, hl      ; x2
+    add hl, hl      ; x4
+    add hl, bc      ; x5
+    add hl, hl      ; x10
+    add hl, bc      ; x11
+    ld bc, GENOME_BASE
+    add hl, bc      ; HL = Genome Pointer
+
+    ; 4. Get Enemy Fitness (from DE + 18)
+    push hl         ; Save Genome Ptr
+    ld hl, OFF_ENEMY_FIT
+    add hl, de
+    ld a, [hli]     ; Low
+    ld b, a
+    ld c, [hl]      ; High
+    pop hl          ; Restore Genome Ptr
+
+    ; 5. Add to Sum (Ignore Count limit here to be safe/fast)
+    ld de, OFF_GENOME_FITNESS_SUM
+    add hl, de
+    ld a, [hl]
+    add b
+    ld [hli], a
+    ld a, [hl]
+    adc c
+    ld [hl], a
+
+    pop de
+    pop bc
+    pop hl
+    ; ==================================================================================
+    
+    ; --- GENERATION COMPLETE ---
+    call evaluate_generation
+    call mutate_genome
+    ; TODO: Add Level Up Logic Here (e.g. increase player stats, visual effect, etc.)
+    call init_enemies
+    
+    xor a
+    ld [wKillCount], a
+    
+    pop bc                  ; Restore Loop Counter
+    ret                     ; Abort loop and return
+    
+    .skip_generation_reset:
 
     ; 3. If HP == 0 -> Hide Sprite + set timer
     xor a
@@ -663,7 +790,13 @@ check_visual_collision:
 
 scan_for_weapon_hit:
     ld hl, _OAMRAM + (20 * 4) 
-    ld e, 20                  
+    
+    ; Optimization: Use calculated sprite count
+    ld a, [wWeaponSpriteCount]
+    and a
+    ret z               ; If 0 sprites, no hit possible
+    
+    ld e, a             ; Loop Counter
 
     .search_loop:
     inc hl
@@ -672,9 +805,9 @@ scan_for_weapon_hit:
     dec hl
     dec hl              
 
-    cp 7 
+    cp 30 
     jr c, .next_candidate
-    cp 16
+    cp 40
     jr nc, .next_candidate
     
     jr .check_dist

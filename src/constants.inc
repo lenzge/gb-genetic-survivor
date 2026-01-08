@@ -1,7 +1,29 @@
+; Genome data constants
+; ======================================================================================================
+DEF GENOME_BASE             EQU $C100        ; Reserve memory block for all genomes
+DEF GENOME_COUNT            EQU 3            ; Number of genomes
+DEF GENOME_STRUCT_SIZE      EQU 11           ; Total bytes per genome in WRAM
+; --- Genome Struct Layout ---
+; Total Size: 11 Bytes
+DEF OFF_GENOME_GENE_TYPE    EQU 0 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_GENOME_GENE_SPEED   EQU 1 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
+DEF OFF_GENOME_GENE_MAX_HP  EQU 2 ; Byte - Maximum HP
+DEF OFF_GENOME_GENE_DAMAGE  EQU 3 ; Byte - Damage to Player on Contact
+DEF OFF_GENOME_GENE_A       EQU 4 ; Byte - Context Param A 
+DEF OFF_GENOME_GENE_B       EQU 5 ; Byte - Context Param B
+DEF OFF_GENOME_GENE_C       EQU 6 ; Byte - Context Param C
+DEF OFF_GENOME_GENE_TILE    EQU 7 ; Byte - Tile ID to use for this genome
+DEF OFF_GENOME_FITNESS_COUNT EQU 8 ; Byte - Number of spawned enemies contributing to fitness score
+DEF OFF_GENOME_FITNESS_SUM  EQU 9 ; Word (2 Bytes) - Total (and reduced) Fitness Score accumulated from spawned enemies
+
+DEF GENOME_FITNESS_MAX_COUNT EQU 8 ; Max number of enemies to evaluate per generation
+
+DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
+
 ; Enemy data constants
 ; ======================================================================================================
-DEF ENEMY_BASE              EQU $C100        ; Reserve memory block for all enemies
-DEF ENEMY_COUNT             EQU 15           ; Number of enemies (1 - 20)
+DEF ENEMY_BASE              EQU $C200        ; Reserve memory block for all enemies
+DEF ENEMY_COUNT             EQU 13           ; Number of enemies (1 - 20)
 DEF ENEMY_RESPAWN_DELAY     EQU 1            ; Frames to wait before respawn (60 = 1 sec)(can not be 0)
 
 ; --- Enemy Struct Layout ---
@@ -18,16 +40,25 @@ DEF OFF_ENEMY_GENE_TYPE     EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
 DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
-DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Context Param A (e.g. Aggro Range)
-DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Context Param B (e.g. Orbit Radius)
-DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Context Param C (e.g. ZigZag Width)
+DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Ineria
+DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Avoidance
+DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Spiral
+DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
 
-DEF OFF_ENEMY_INV_TIMER     EQU 15     ; Byte - If > 0 enemy is invicible and blinks
-    DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
+DEF OFF_ENEMY_INV_TIMER     EQU 16 ; Byte - If > 0 enemy is invicible and blinks
+DEF ENEMY_HIT_FRAMES        EQU 10 ; For how many frames enemy blinks (10 Frames)
 
-DEF OFF_ENEMY_MOVE_TIMER    EQU 16 ; Byte - Movement Wait Timer (Runtime)
+DEF OFF_ENEMY_MOVE_TIMER    EQU 17 ; Byte - Movement Wait Timer (Runtime)
 
-DEF ENEMY_STRUCT_SIZE       EQU 17 ; Total bytes per enemy in WRAM
+; --- Fitness Metrics ---
+DEF OFF_ENEMY_FIT           EQU 18 ; Word (2 Bytes) - Total Damage dealt to player +  Survival Time (approx. Seconds)
+
+DEF OFF_ENEMY_TARGET_Y      EQU 20 ; Word (2 Bytes) - Buffered Target Y
+DEF OFF_ENEMY_TARGET_X      EQU 22 ; Word (2 Bytes) - Buffered Target X
+
+DEF ENEMY_STRUCT_SIZE       EQU 24 ; Total bytes per enemy in WRAM
+
+DEF AVOIDANCE_RADIUS       EQU 32  ; Pixel distance for avoidance behavior
 
 
 ; Player data constants
@@ -66,9 +97,9 @@ DEF DIR_RIGHT_DOWN  EQU 7
 ; Weapon constants
 ; ======================================================================================================
 ; Weapon Tile IDs
-DEF WEAPON_TILE_H_BLADE  EQU 7  ; Horizontal blade
-DEF WEAPON_TILE_V_BLADE  EQU 8  ; Vertical blade
-DEF WEAPON_TILE_D_BLADE  EQU 9  ; Diagonal blade
+DEF WEAPON_TILE_H  EQU 30  ; Horizontal blade
+DEF WEAPON_TILE_V  EQU 31  ; Vertical blade
+DEF WEAPON_TILE_D  EQU 32  ; Diagonal blade
 
 
 ; Auto Attack Config 

@@ -5,7 +5,7 @@ init_player_sprite:
     ld hl, _OAMRAM          ; (Ensure HL is at start)
     inc hl                  ; Skip Y position (OAM byte 0)
     inc hl                  ; Skip X position (OAM byte 1)
-    ld a, 1                 ; Player tile index
+    ld a, 16                ; Player tile index (Starts at Tile 16)
     ld [hli], a        
     ld a, 0                 ; Attributes (palette, priority, flip)
     ld [hli], a  
@@ -115,11 +115,31 @@ update_player:
     ld hl, wPlayerMoveTimer
     ld a, [hl]
     and a               ; Check if 0
-    jr z, .do_move_logic
+    jr nz, .wait_frame  ; If Timer > 0: Wait
+
     
-    ; If Timer > 0: Wait this frame
+    ; --- NEW: DIAGONAL CORRECTION ---
+    ; Ceck if moving diagonal (Values 1, 3, 5, 7 are odd)
+    ld a, [wPlayerDir]
+    and 1                ; Check Bit 0 (0=even/orthogonal, 1=odd/diagonal)
+    jr z, .do_move_logic ; If 0 (even), normale movement
+
+    ; Diagonal -> check counter
+    ld a, [wPlayerDiagCounter]
+    inc a
+    ld [wPlayerDiagCounter], a
+    
+    cp 3                 ; Skip every 3rd Frame
+    jr c, .do_move_logic ; If < 3, move
+
+    ; Skip
+    xor a
+    ld [wPlayerDiagCounter], a  ; Reset Counter
+    jr .anim_logic              ; Jump Physics, but let Animation move on
+
+    .wait_frame:
     dec [hl]            ; Decrement timer
-    jr .anim_logic      ; Skip physics, but still do animation logic
+    jr .anim_logic      
 
     .do_move_logic:
     ; Reset Timer for next wait cycle
@@ -253,7 +273,7 @@ draw_player:
     ld [hli], a             ; Write X
     
     ; Tile & Attribute
-    ld a, 1                 ; Base Tile
+    ld a, 16                ; Base Tile (Starts at 16)
     ld b, a
     ld a, [wPlayerAnimFrame]
     add b
@@ -351,11 +371,26 @@ check_player_collision:
     ld bc, OFF_ENEMY_GENE_DAMAGE
     add hl, bc
     ld a, [hl]              ; Load enemy damage
-    ld b, a                 ; Store damage in B
+    ld e, a                 ; Store damage in E
 
+    ; --- UPDATE FITNESS: DAMAGE DEALT ---
+    ; Retrieve Enemy Pointer Start from Stack
+    pop hl
+    push hl                 ; Save Ptr
+    ld bc, OFF_ENEMY_FIT
+    add hl, bc              ; HL = Ptr + 17 -> Fitness Low Byte
+    
+    ld a, [hl]              ; Load Low
+    add e                   ; Add Damage
+    ld [hli], a             ; Store Low, Inc HL
+    
+    ld a, [hl]              ; Load High
+    adc 0                   ; Add Carry
+    ld [hl], a              ; Store High
+    
     ; --- Apply Damage ---
     ld a, [wPlayerHP]
-    sub b                   ; HP - Damage
+    sub e                   ; HP - Damage
     jr nc, .hp_ok           ; No Underflow?
     xor a                   ; If HP < 0, set to 0
 .hp_ok:
