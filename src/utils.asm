@@ -34,7 +34,8 @@ Random8:
 Random4:
 ; ======================================================================================================    
     call Random8
-    and $0F          ; Mask upper 4 bits (keep only 0-15)
+    swap a           ; Use UPPER 4 bits (better randomness in LCGs)
+    and $0F          ; Mask to 0-15
     ret
 
 
