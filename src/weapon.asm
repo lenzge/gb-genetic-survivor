@@ -8,9 +8,6 @@ init_weapon:
     ld [wWeaponActive], a
     ld [wWeaponStep], a      
     ld [wWeaponTimer], a
-    
-    ;ld a, WEAPON_SPREAD_90                 
-    ;ld [wWeaponSpread], a    
 
     ld a, WEAPON_WIDTH_LVL0    
     ld [wWeaponWidth], a
@@ -95,42 +92,36 @@ draw_weapon:
     jr z, .hide_weapon       ; Hide weapon if not active
 
     ld a, [wWeaponBaseDir]
-    ld b, a                  
-    
-    ;ld a, [wWeaponSpread]     
-    ;ld c, a                  
+    ld b, a                  ; B = Base Direction
     
     ; Start OAM writing at Sprite #20
     ld hl, _OAMRAM + (20 * 4) 
 
-    ; --- WAVE 1 (Center) ---
+    ; --- WAVE 1: CENTER (Always drawn) ---
     ld a, b                  
     call draw_single_wave
     
-    ; --- WAVE 2 ---
-    ;ld a, c
-    ;cp WEAPON_SPREAD_180        
-    ;jr c, .done
-    
-    ;ld a, b
-    ;add 4                    
-    ;and 7                    
-    ;call draw_single_wave
+    ; --- CHECK UPGRADE LEVEL ---
+    ld a, [wWeaponWidth]
+    and a
+    jr z, .done              ; If Level 0, we are done
 
-    ; --- WAVE 3 & 4 ---
-    ;ld a, c
-    ;cp WEAPON_SPREAD_360        
-    ;jr c, .done
-    
-    ;ld a, b
-    ;add 2                    
-    ;and 7
-    ;call draw_single_wave
-    ;
-    ;ld a, b
-    ;add 6                    
-    ;and 7
-    ;call draw_single_wave
+    ; --- WAVE 2: Direction + 1 (e.g. Right -> Up-Right) ---
+    ld a, b
+    inc a                    ; Direction + 1
+    and 7                    ; Wrap around 0-7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 2 ---
+    ld a, [wWeaponWidth]
+    cp 2
+    jr c, .done              ; If Level < 2, we are done
+
+    ; --- WAVE 3: Direction - 1 (e.g. Right -> Down-Right) ---
+    ld a, b
+    dec a                    ; Direction - 1
+    and 7                    ; Wrap around 0-7
+    call draw_single_wave
 
 .done:
     ; --- Calculate Sprite Count ---
@@ -171,13 +162,16 @@ draw_weapon:
 
 
 
-; Helper: Draw Single Wave Sprite (CONSTANT WIDTH VERSION)
+; Helper: Draw Single Wave Sprite
 ; Input: A = Direction (0-7), HL = OAM Pointer
 ; Returns: HL updated to next free OAM slot
+; UPDATED: No longer loops for width, just draws one sprite at calculated pos
 draw_single_wave:
 ; ======================================================================================================    
     ld [wTemp], a       ; Save Direction globally
-    push bc             ; Save Context (Caller BC)
+    push bc             ; Save Context (Caller BC - Base Dir)
+    
+    ; We need to preserve HL (OAM Ptr) because we use HL for math below
     push hl             ; Save OAM Pointer
     
 
@@ -192,21 +186,34 @@ draw_single_wave:
     ld a, [hl]  ; X Fac
     ld e, a
     
-    ; Scale Dist based on wWeaponStep
+; Scale Dist based on wWeaponStep
     ld a, [wWeaponStep]
     ld c, a
     ld a, [wTemp]
     bit 0, a
     jr z, .math_real
     
-    ; Diagonal Correction (Approximation x 0.75)
+    ; --- DIAGONAL CORRECTION (v4: THE GOLDEN RATIO) ---
+    ; Problem: 0.625 (5/8) was too short, causing visual bunching ("thicker").
+    ; Problem: 0.75 (3/4) was too long.
+    ; Solution: 11/16 (0.6875).
+    ; Math: Result = C - (C/4 + C/16)
+    ; Visual: 0.6875 * 1.41 ~= 0.97 (Almost perfect circular movement)
+    
     ld a, c
     srl a
+    srl a       ; A = C / 4
+    ld b, a     ; Save C/4
+    
     srl a
-    ld l, a
+    srl a       ; A = C / 16
+    
+    add b       ; A = (C/16) + (C/4) = 5/16 Total Reduction
+    ld b, a
+    
     ld a, c
-    sub l
-    ld c, a
+    sub b       ; A = C - 5/16 = 11/16 (0.6875)
+    ld c, a     ; C is now corrected
     
 .math_real:
     ; Calc Center Y
@@ -221,208 +228,37 @@ draw_single_wave:
     add PLAYER_RENDER_X
     ld c, a ; Center X
     
-    ; Get Base Tile/Attr
+; Get Base Tile/Attr
     ld a, [wTemp]
     ld e, a
     ld d, 0
     ld hl, WaveStyleTable
     add hl, de
     add hl, de
-    ld a, [hli] ; Tile
-    ld d, a
+    ld a, [hli] ; Tile Offset from Table (0, 1, or 2)
+    
+    ; --- CHANGE HERE: Add the Global Base Weapon Tile ID ---
+    add WEAPON_TILE_BASE  ; <--- Make sure this constant exists!
+    ; -----------------------------------------------------
+
+    ld d, a     ; D = Final Tile ID
     ld a, [hl]  ; Attr
     ld e, a
     
 
-    ; --- 2. Draw Center Sprite (Always Full Tile) -----------------------------------------------------
-    pop hl      ; Restore OAM Pointer
+    ; --- 2. Draw Sprite to OAM -----------------------------------------------------
+    pop hl      ; Restore OAM Pointer (Now we are ready to write)
+    
     call WriteSpriteToOAM
     ; HL is now updated (Next Sprite slot)
 
-
-    ; --- 3. Draw Wings (CONSTANT WIDTH LOOP) ----------------------------------------------------------
-    ld a, [wWeaponWidth]
-    and a
-    jp z, .done_drawing ; If width 0, only center drawn
+    ; Removed: Wings Loop (Since we handle width by calling this function multiple times)
     
-    ; --- PREPARE STACK FOR LOOP ---
-    push de ; Global Base Tile/Attr (SP+6)
-    push bc ; Global Center Y/X     (SP+4)
-    push hl ; Global OAM Pointer    (SP+2)
-    
-    ; Calc Perpendicular Vector (for the wings)
-    ld a, [wTemp] 
-    ld e, a
-    ld d, 0
-    ld hl, WavePerpTable
-    add hl, de
-    add hl, de
-    ld a, [hli]
-    ld b, a ; B = Perp Y
-    ld a, [hl]
-    ld c, a ; C = Perp X
-    
-    push bc ; Global Perp Y/X       (SP+0)
-    
-    ld a, [wWeaponWidth]
-    ld d, a ; D = Loop Counter (Starts at Max Width and goes down to 1)
-    
-.width_loop:
-    ; --- A. OFFSET CALCULATION (NEW: FULL TILES) --------------------------------------------------
-    ; We want every step to be exactly 8 Pixels (1 Tile width).
-    ; D is our Loop Counter (e.g., 3, 2, 1).
-    ; Offset E = D * 8.
-    
-    ld a, d         ; Load Loop Index
-    add a           ; x2
-    add a           ; x4
-    add a           ; x8
-    ld e, a         ; E = Offset in Pixels (8, 16, 24...)
-
-
-    ; --- B. TILE SELECTION ------------------------------------------------------------------------
-    push de     ; Save Loop/Offset
-    push bc     ; Save Perp Vector
-    
-    ; Always use Modifier 0 (Full Tile) for performance
-    xor a       
-    ld b, a     
-    
-    ; Load Base Tile from Stack (Global Tile at SP+10)
-    ld hl, sp+10 
-    inc hl       ; Point to High Byte (Tile ID)
-    ld a, [hl]   ; Load Base Tile
-    ; add b      ; Modifier is 0, no add needed
-    ld d, a      ; D = Tile ID
-    
-    dec hl       ; Point to Low Byte (Attr)
-    ld a, [hl]   
-    ld e, a      ; E = Attr
-
-
-    ; --- C. DRAW WINGS ----------------------------------------------------------------------------
-    
-    ; Restore Offset E from stack (SP+2) logic remains same, 
-    ; but E is now 8, 16, 24... instead of small steps.
-    
-    ld hl, sp+2 
-    ld a, [hl]
-    push de     ; Save Tile/Attr for Wing 2
-    ld e, a     ; E = Offset Amount (Pixels)
-    
-    
-    ; --- WING 1 (Positive Direction) ---
-    ld hl, sp+3 ; Perp Y
-    ld a, [hl]  
-    call ApplyFactorE   ; Calculates PerpY * 8 (or 16, 24)
-    ld b, a     ; Offset Y
-    
-    ld hl, sp+11 ; Global Center Y
-    ld a, [hl]
-    add b
-    ld b, a     ; Final Y
-    
-    ld hl, sp+2 ; Perp X
-    ld a, [hl]  
-    call ApplyFactorE   ; Calculates PerpX * 8
-    ld c, a     ; Offset X
-    
-    ld hl, sp+10 ; Global Center X
-    ld a, [hl]
-    add c
-    ld c, a     ; Final X
-    
-    pop de      ; Recover Tile/Attr
-    push de     ; Save again
-    call WriteWingSprite_Helper
- 
-
-    ; --- WING 2 (Negative Direction) ---
-    ; Logic identical to before, effectively mirroring the position
-    
-    ld hl, sp+4 ; Restore Offset E
-    ld a, [hl]
-    ld e, a     
-    
-    ; Invert Vector & Apply Factor
-    ld hl, sp+3 ; Perp Y
-    ld a, [hl]  
-    cpl
-    inc a       
-    call ApplyFactorE
-    ld b, a
-    
-    ld hl, sp+11 ; Center Y
-    ld a, [hl]
-    add b
-    ld b, a     
-
-    ld hl, sp+2 ; Perp X
-    ld a, [hl]  
-    cpl
-    inc a       
-    call ApplyFactorE
-    ld c, a
-    
-    ld hl, sp+10 ; Center X
-    ld a, [hl]
-    add c
-    ld c, a     
-    
-    pop de ; Restore Tile/Attr
-    call WriteWingSprite_Helper
-    
-    ; Restore Loop Stack
-    pop bc ; Pop Perp
-    pop de ; Pop Loop/Offset
-    
-    dec d
-    jp nz, .width_loop
-
-    ; Cleanup Stack (4 Pushes)
-    pop bc ; Perp
-    pop hl ; OAM
-    pop bc ; Center
-    pop de ; Tile
-    
-.done_drawing:
-    pop bc ; Original Context
+    pop bc      ; Restore Context
     ret
 
 
-WriteWingSprite_Helper:
-; ======================================================================================================    
-    push hl 
-    
-    ld hl, sp+10
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a     ; HL = OAM Ptr
-    
-    ld a, l
-    cp 160
-    jr nc, .skip_write
-    
-    ld a, b
-    ld [hli], a
-    ld a, c
-    ld [hli], a
-    
-    ld a, d
-    ld [hli], a
-    ld a, e
-    ld [hli], a
-    
-.skip_write:
-    ld d, h
-    ld e, l
-    ld hl, sp+10
-    ld a, e
-    ld [hli], a
-    ld [hl], d
-    
-    pop hl 
-    ret
+; Removed: WriteWingSprite_Helper (Not needed anymore)
 
 
 ApplyFactorToDist:
@@ -444,24 +280,7 @@ ApplyFactorToDist:
     xor a
     ret
 
-ApplyFactorE:
-; ======================================================================================================    
-    and a
-    jr z, .ret_zero
-    bit 7, a
-    jr nz, .ret_neg_e
-    ld a, e
-    ret
-
-.ret_neg_e:
-    ld a, e
-    cpl
-    inc a
-    ret
-
-.ret_zero:
-    xor a
-    ret
+; Removed: ApplyFactorE (Not needed anymore)
 
 
 WriteSpriteToOAM:
@@ -497,32 +316,51 @@ WaveDirTable:
     db  1,  1   ; 7 RightDown
 
 
-WavePerpTable:
-; ======================================================================================================    
-    db -1,  0   ; 0 Right -> Up
-    db -1, -1   ; 1 RightUp -> TopLeft
-    db  0, -1   ; 2 Up -> Left
-    db  1, -1   ; 3 LeftUp -> BotLeft
-    db  1,  0   ; 4 Left -> Down
-    db  1,  1   ; 5 LeftDown -> BotRight
-    db  0,  1   ; 6 Down -> Right
-    db -1,  1   ; 7 RightDown -> TopRight
-
-
 
 WaveStyleTable:
-    ; ID 30 = Horizontal (-), ID 31 = Vertical (|), ID 32 = Diag (\)
+; ======================================================================================================
+; Format: db TILE_ID_OFFSET, ATTRIBUTE_FLAGS
+; Logic: We map the 8 directions to your 3 Tiles (H, V, D) using mirroring.
+
+    ; --- 0: RIGHT (Move >) ---
+    ; Use Vertical Tile. 
+    ; Original is '('. We want ')'. -> X-Flip.
+    db  1,  0
     
-    db  WEAPON_TILE_V,  0                        ; 0 Right -> Use VERTICAL
-    db  WEAPON_TILE_D,  0                        ; 1 RightUp
-    db  WEAPON_TILE_H,  0                        ; 2 Up    -> Use HORIZONTAL
-    db  WEAPON_TILE_D,  OAMF_XFLIP               ; 3 LeftUp
-    db  WEAPON_TILE_V,  0                        ; 4 Left  -> Use VERTICAL
-    db  WEAPON_TILE_D,  0                        ; 5 LeftDown
-    db  WEAPON_TILE_H,  0                        ; 6 Down  -> Use HORIZONTAL
-    db  WEAPON_TILE_D,  OAMF_XFLIP               ; 7 RightDown
-
-
+    ; --- 1: RIGHT-UP (Move /) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. We want '/'. -> Y-Flip (or X-Flip).
+    db  2,  0
+    
+    ; --- 2: UP (Move ^) ---
+    ; Use Horizontal Tile.
+    ; Original is 'n' (Arch up). Perfect. -> No Flip.
+    db  0,  0
+    
+    ; --- 3: LEFT-UP (Move \) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. Perfect. -> No Flip.
+    db  2,  OAMF_XFLIP
+    
+    ; --- 4: LEFT (Move <) ---
+    ; Use Vertical Tile.
+    ; Original is '('. Perfect. -> No Flip.
+    db  1,  OAMF_XFLIP
+    
+    ; --- 5: LEFT-DOWN (Move /) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. We want '/'. -> X-Flip.
+    db  2,  OAMF_XFLIP | OAMF_YFLIP
+    
+    ; --- 6: DOWN (Move v) ---
+    ; Use Horizontal Tile.
+    ; Original is 'n'. We want 'u'. -> Y-Flip.
+    db  0,  OAMF_YFLIP
+    
+    ; --- 7: RIGHT-DOWN (Move \) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. Perfect. -> No Flip (or X+Y for 180 deg, but looks same).
+    db  2,  OAMF_YFLIP
 
 
 
@@ -1054,28 +892,28 @@ weapon_tiles_start:
     dw `00000000
     dw `00000000
     dw `00000000 ; Center Row
-    dw `11111111 ; The Line (1px height)
-    dw `00000000
+    dw `01111110 ; The Line (1px height)
+    dw `10000001
     dw `00000000
     dw `00000000
 
     ; --- TILE 8: Vertical FULL (1px wide) ---
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00010000
-
-    ; --- TILE 9: Diagonal FULL (1px wide) ---
-    dw `10000000
-    dw `01000000
     dw `00100000
     dw `00010000
-    dw `00001000
-    dw `00000100
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00010000
+    dw `00100000
+
+    ; --- TILE 9: Diagonal FULL (1px wide) ---
+    dw `00000000
+    dw `00000000
+    dw `01110000
+    dw `00011000
+    dw `00001100
+    dw `00000110
     dw `00000010
-    dw `00000001
+    dw `00000010
 weapon_tiles_end:

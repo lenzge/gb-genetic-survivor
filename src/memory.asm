@@ -102,7 +102,6 @@ wTitleTimer:      ds 1  ; Timer for flashing prompt in title screen
 SECTION "Weapon", WRAM0
 wWeaponCooldown:    ds 1      ; Timer until next attack possible
 wWeaponActive:      ds 1      ; 0 = Idle, 1 = Attacking
-;wWeaponSpread:      ds 1      ; How many direction the weapon hits
 
 ; Swing Logic
 wWeaponTimer:       ds 1      ; Timer for the current animation step

@@ -103,11 +103,7 @@ DEF LEVEL_XP_INCREASE       EQU 25  ; Simple linear increase per level for now
 
 ; Weapon constants
 ; ======================================================================================================
-; Weapon Tile IDs
-DEF WEAPON_TILE_H  EQU 30  ; Horizontal blade
-DEF WEAPON_TILE_V  EQU 31  ; Vertical blade
-DEF WEAPON_TILE_D  EQU 32  ; Diagonal blade
-
+DEF WEAPON_TILE_BASE    EQU 30
 
 ; Auto Attack Config 
 ; The swing logic uses the 8 cardinal directions (45 degrees per step)
@@ -117,9 +113,6 @@ DEF WEAPON_ARC_STEPS    EQU  3  ; 8     5    3
 DEF WEAPON_START_OFFSET EQU -1  ; -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
-;DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)
-;DEF WEAPON_REPEAT_DELAY EQU 2   ; Frames to wait before auto-attacking again
-
 
 ; Keep these static
 DEF WEAPON_WAVE_SPEED    EQU 1   ; Wave Animation Step width in pixel
@@ -130,18 +123,13 @@ DEF WEAPON_COOLDOWN      EQU 25  ; Attack Speed (Frames to wait AFTER attack fin
 DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
 
 
-; Weapon direction spread
-;DEF WEAPON_SPREAD_90       EQU 0    ; 1 direction       TODO: change angle that 2 and 4 directions stick together
-;DEF WEAPON_SPREAD_180      EQU 1    ; 2 directions
-;DEF WEAPON_SPREAD_360      EQU 2    ; 4 directions
-
-
-; Weapon Width Levels (Number of extra sprite pairs)
-DEF WEAPON_WIDTH_LVL0   EQU 0   ; Only Center
-DEF WEAPON_WIDTH_LVL1   EQU 1   ; Center + 1 Pair (Total 3 Sprites wide)
-DEF WEAPON_WIDTH_LVL2   EQU 2   ; Center + 2 Pairs (Total 5 Sprites wide)
-DEF WEAPON_WIDTH_LVL3   EQU 3   ; Center + 3 Pairs (Total 7 Sprites wide) - MAX
-
+; Weapon Width / Spread Levels
+; 0 = Single Shot
+; 1 = Single + +45 Grad
+; 2 = Single + +45 Grad + -45 Grad
+DEF WEAPON_WIDTH_LVL0   EQU 0
+DEF WEAPON_WIDTH_LVL1   EQU 1
+DEF WEAPON_WIDTH_LVL2   EQU 2   ; MAX
 
 DEF HIT_DIST EQU 8   
 

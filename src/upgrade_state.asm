@@ -364,8 +364,6 @@ IsUpgradeMaxed:
 ; ======================================================================================================    
     cp UPGRADE_ATK_SPD
     jr z, .check_spd
-    ;cp UPGRADE_SPREAD
-    ;jr z, .check_spread
     cp UPGRADE_WIDTH   
     jr z, .check_width
     cp UPGRADE_MOVESPEED
@@ -384,18 +382,11 @@ IsUpgradeMaxed:
     and a           ; Clear Carry
     ret
 
-;.check_spread:
-;    ld a, [wWeaponSpread]
-;    cp WEAPON_SPREAD_180
-;    jr z, .is_maxed
-;    and a
-;    ret
-
 .check_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_LVL3    ; Check against new Max (3)
-    jr z, .is_maxed         ; If 3, it is maxed
-    and a                   ; Clear Carry (Not Maxed)
+    cp WEAPON_WIDTH_LVL2
+    jr z, .is_maxed
+    and a
     ret
 
 .check_move_speed:
@@ -422,8 +413,6 @@ GetUpgradeIcon:
     jr z, .icon_spd
     cp UPGRADE_RANGE
     jr z, .icon_range
-    ;cp UPGRADE_SPREAD
-    ;jr z, .icon_spread
     cp UPGRADE_WIDTH
     jr z, .icon_width
     cp UPGRADE_DAMAGE
@@ -441,9 +430,6 @@ GetUpgradeIcon:
 .icon_range:
     ld a, 70 ; Unique Target/Bow
     ret
-;.icon_spread:
-;    ld a, 71 ; Unique 3-Way Arrow
-;    ret
 .icon_width:
     ld a, 71 ; Unique Wide Bar
     ret
@@ -507,20 +493,12 @@ ApplyUpgradeEffect:
     ld [hl], a
     ret
 
-;.do_spread:
-;    ld a, [wWeaponSpread]
-;    cp WEAPON_SPREAD_180
-;    ret z
-;    inc a
-;    ld [wWeaponSpread], a
-;    ret
-
 .do_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_LVL3
-    ret z                   ; Safety: If already 3, do nothing
+    cp WEAPON_WIDTH_LVL2
+    ret z                   
     
-    inc a                   ; Simply increment the level (0 -> 1 -> 2 -> 3)
+    inc a                   ; 0 -> 1 -> 2
     ld [wWeaponWidth], a
     ret
 
@@ -791,17 +769,7 @@ upgrade_tiles_start:
     dw `00000000
     dw `00011000
 
-    ; ID 71 - SPREAD (3-Way)
-    ;dw `00001000
-    ;dw `00101010
-    ;dw `01001001
-    ;dw `00001000
-    ;dw `00001000
-    ;dw `01001001
-    ;dw `00101010
-    ;dw `00001000
-
-    ; ID 72 - WIDTH (Wide Bar)
+    ; ID 71 - WIDTH (Wide Bar)
     dw `00000000
     dw `00000000
     dw `00100100
@@ -811,7 +779,7 @@ upgrade_tiles_start:
     dw `00100100
     dw `00000000
 
-    ; ID 73 - DAMAGE (Sword)
+    ; ID 72 - DAMAGE (Sword)
     dw `01000010
     dw `11100010
     dw `01000110
@@ -821,7 +789,7 @@ upgrade_tiles_start:
     dw `00001111
     dw `00000110
 
-    ; ID 74 - MOVESPEED (Boot)
+    ; ID 73 - MOVESPEED (Boot)
     dw `01010000
     dw `00101000
     dw `00010100
