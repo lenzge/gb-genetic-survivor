@@ -9,10 +9,10 @@ init_weapon:
     ld [wWeaponStep], a      
     ld [wWeaponTimer], a
     
-    ld a, WEAPON_SPREAD_90                 
-    ld [wWeaponSpread], a    
+    ;ld a, WEAPON_SPREAD_90                 
+    ;ld [wWeaponSpread], a    
 
-    ld a, WEAPON_WIDTH_1    
+    ld a, WEAPON_WIDTH_LVL0    
     ld [wWeaponWidth], a
     ret
 
@@ -97,8 +97,8 @@ draw_weapon:
     ld a, [wWeaponBaseDir]
     ld b, a                  
     
-    ld a, [wWeaponSpread]     
-    ld c, a                  
+    ;ld a, [wWeaponSpread]     
+    ;ld c, a                  
     
     ; Start OAM writing at Sprite #20
     ld hl, _OAMRAM + (20 * 4) 
@@ -108,29 +108,29 @@ draw_weapon:
     call draw_single_wave
     
     ; --- WAVE 2 ---
-    ld a, c
-    cp WEAPON_SPREAD_180        
-    jr c, .done
+    ;ld a, c
+    ;cp WEAPON_SPREAD_180        
+    ;jr c, .done
     
-    ld a, b
-    add 4                    
-    and 7                    
-    call draw_single_wave
+    ;ld a, b
+    ;add 4                    
+    ;and 7                    
+    ;call draw_single_wave
 
     ; --- WAVE 3 & 4 ---
-    ld a, c
-    cp WEAPON_SPREAD_360        
-    jr c, .done
+    ;ld a, c
+    ;cp WEAPON_SPREAD_360        
+    ;jr c, .done
     
-    ld a, b
-    add 2                    
-    and 7
-    call draw_single_wave
-    
-    ld a, b
-    add 6                    
-    and 7
-    call draw_single_wave
+    ;ld a, b
+    ;add 2                    
+    ;and 7
+    ;call draw_single_wave
+    ;
+    ;ld a, b
+    ;add 6                    
+    ;and 7
+    ;call draw_single_wave
 
 .done:
     ; --- Calculate Sprite Count ---
@@ -268,45 +268,32 @@ draw_single_wave:
     ld d, a ; D = Loop Counter (Starts at Max Width and goes down to 1)
     
 .width_loop:
-    ; --- A. OFFSET CALCULATION (SIMPLIFIED) -------------------------------------------------------
-    ; Old logic with "clamping" removed. 
-    ; Now the offset E is strictly tied to the loop index D.
-    ld e, d     ; Offset = Current Loop Index (e.g., 5, 4, 3, 2, 1)
+    ; --- A. OFFSET CALCULATION (NEW: FULL TILES) --------------------------------------------------
+    ; We want every step to be exactly 8 Pixels (1 Tile width).
+    ; D is our Loop Counter (e.g., 3, 2, 1).
+    ; Offset E = D * 8.
     
+    ld a, d         ; Load Loop Index
+    add a           ; x2
+    add a           ; x4
+    add a           ; x8
+    ld e, a         ; E = Offset in Pixels (8, 16, 24...)
 
-    ; --- B. TILE SELECTION (MORPHING) -------------------------------------------------------------
+
+    ; --- B. TILE SELECTION ------------------------------------------------------------------------
     push de     ; Save Loop/Offset
-    push bc     ; Save Perp
+    push bc     ; Save Perp Vector
     
-    ; Determine Tile Modifier based on distance E
-    ; Keep edges looking "smaller" if you want, or remove for full blockiness.
-    ; Keeping it makes it look like a nice fading energy bar.
-    ld a, e     ; Get Offset
-    cp 3
-    jr c, .use_small
-    cp 6
-    jr c, .use_medium
-    
-    ; .use_full:
-    xor a       ; Modifier 0
-    jr .set_tile
-    
-.use_medium:
-    ld a, 3     ; Modifier 3
-    jr .set_tile
-    
-.use_small:
-    ld a, 6     ; Modifier 6
-    
-.set_tile:
-    ld b, a     ; B = Tile Modifier
+    ; Always use Modifier 0 (Full Tile) for performance
+    xor a       
+    ld b, a     
     
     ; Load Base Tile from Stack (Global Tile at SP+10)
     ld hl, sp+10 
     inc hl       ; Point to High Byte (Tile ID)
     ld a, [hl]   ; Load Base Tile
-    add b        ; Add Modifier
-    ld d, a      ; D = New Tile ID
+    ; add b      ; Modifier is 0, no add needed
+    ld d, a      ; D = Tile ID
     
     dec hl       ; Point to Low Byte (Attr)
     ld a, [hl]   
@@ -315,17 +302,19 @@ draw_single_wave:
 
     ; --- C. DRAW WINGS ----------------------------------------------------------------------------
     
-    ; Restore Offset E from stack (SP+2)
+    ; Restore Offset E from stack (SP+2) logic remains same, 
+    ; but E is now 8, 16, 24... instead of small steps.
+    
     ld hl, sp+2 
     ld a, [hl]
     push de     ; Save Tile/Attr for Wing 2
-    ld e, a     ; E = Offset Amount
+    ld e, a     ; E = Offset Amount (Pixels)
     
     
     ; --- WING 1 (Positive Direction) ---
-    ld hl, sp+3 ; Perp Y (Inside saved BC at SP+2)
+    ld hl, sp+3 ; Perp Y
     ld a, [hl]  
-    call ApplyFactorE
+    call ApplyFactorE   ; Calculates PerpY * 8 (or 16, 24)
     ld b, a     ; Offset Y
     
     ld hl, sp+11 ; Global Center Y
@@ -333,9 +322,9 @@ draw_single_wave:
     add b
     ld b, a     ; Final Y
     
-    ld hl, sp+2 ; Perp X (C)
+    ld hl, sp+2 ; Perp X
     ld a, [hl]  
-    call ApplyFactorE
+    call ApplyFactorE   ; Calculates PerpX * 8
     ld c, a     ; Offset X
     
     ld hl, sp+10 ; Global Center X
@@ -349,14 +338,14 @@ draw_single_wave:
  
 
     ; --- WING 2 (Negative Direction) ---
+    ; Logic identical to before, effectively mirroring the position
     
-    ; Restore Offset E
-    ld hl, sp+4 ; Offset DE is at +4 now due to push de
+    ld hl, sp+4 ; Restore Offset E
     ld a, [hl]
     ld e, a     
     
-    ; Invert Vector
-    ld hl, sp+3 ; Perp Y (B) is at +3
+    ; Invert Vector & Apply Factor
+    ld hl, sp+3 ; Perp Y
     ld a, [hl]  
     cpl
     inc a       
@@ -368,7 +357,7 @@ draw_single_wave:
     add b
     ld b, a     
 
-    ld hl, sp+2 ; Perp X (C)
+    ld hl, sp+2 ; Perp X
     ld a, [hl]  
     cpl
     inc a       
@@ -380,7 +369,7 @@ draw_single_wave:
     add c
     ld c, a     
     
-    pop de ; Restore Tile/Attr into D/E
+    pop de ; Restore Tile/Attr
     call WriteWingSprite_Helper
     
     ; Restore Loop Stack
@@ -399,7 +388,6 @@ draw_single_wave:
 .done_drawing:
     pop bc ; Original Context
     ret
-
 
 
 WriteWingSprite_Helper:
@@ -1090,64 +1078,4 @@ weapon_tiles_start:
     dw `00000100
     dw `00000010
     dw `00000001
-    
-    ; --- TILE 10: Horizontal MEDIUM (Base+3) ---
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000 
-    dw `00111100 ; Shorter Line (1px height)
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    ; --- TILE 11: Vertical MEDIUM (Base+3) ---
-    dw `00000000
-    dw `00000000
-    dw `00010000 ; Shorter height
-    dw `00010000
-    dw `00010000
-    dw `00010000
-    dw `00000000
-    dw `00000000
-
-    ; --- TILE 12: Diagonal MEDIUM (Base+3) ---
-    dw `00000000
-    dw `00000000
-    dw `00100000
-    dw `00010000
-    dw `00001000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    ; --- TILE 13: Horizontal SMALL (Base+6) ---
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00011000 ; Tiny Line (1px height)
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    ; --- TILE 14: Vertical SMALL (Base+6) ---
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00010000 ; Tiny Line
-    dw `00010000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    ; --- TILE 15: Diagonal SMALL (Base+6) ---
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00010000 ; Tiny Dot
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
 weapon_tiles_end:

@@ -201,14 +201,14 @@ update_gameplay_state:
     ; --- PHASE 1: LOGIC -------------------------------------------------------------------------------
 
     ; --- DEBUG: FORCE LEVEL UP WITH 'B' BUTTON ---
-    ;ld a, [wNewKeys]        ; Load newly pressed keys
-    ;and PADF_B              ; Check if B is pressed
-    ;jr z, .no_debug_levelup ; If not, skip
-    ;
-    ;call PerformLevelUp     ; Trigger Level Up immediately
-    ;ret                     ; End frame early (state switch handled in PerformLevelUp)
-    ;
-    ;.no_debug_levelup:
+    ld a, [wNewKeys]        ; Load newly pressed keys
+    and PADF_B              ; Check if B is pressed
+    jr z, .no_debug_levelup ; If not, skip
+    
+    call PerformLevelUp     ; Trigger Level Up immediately
+    ret                     ; End frame early (state switch handled in PerformLevelUp)
+    
+    .no_debug_levelup:
 
     ; --- Calls ---    
     call update_player

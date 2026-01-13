@@ -61,6 +61,7 @@ DEF ENEMY_STRUCT_SIZE       EQU 24 ; Total bytes per enemy in WRAM
 
 DEF AVOIDANCE_RADIUS       EQU 32  ; Pixel distance for avoidance behavior
 
+DEF DESPAWN_LIMIT EQU 170 
 
 ; Player data constants
 ; ======================================================================================================
@@ -130,17 +131,17 @@ DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
 
 
 ; Weapon direction spread
-DEF WEAPON_SPREAD_90       EQU 0    ; 1 direction       TODO: change angle that 2 and 4 directions stick together
-DEF WEAPON_SPREAD_180      EQU 1    ; 2 directions
-DEF WEAPON_SPREAD_360      EQU 2    ; 4 directions
+;DEF WEAPON_SPREAD_90       EQU 0    ; 1 direction       TODO: change angle that 2 and 4 directions stick together
+;DEF WEAPON_SPREAD_180      EQU 1    ; 2 directions
+;DEF WEAPON_SPREAD_360      EQU 2    ; 4 directions
 
 
 ; Weapon Width Levels (Number of extra sprite pairs)
-DEF WEAPON_WIDTH_1      EQU 0   ; 1 Center
-DEF WEAPON_WIDTH_2      EQU 1   ; Center + 1 pair at 4px (Half)
-DEF WEAPON_WIDTH_3      EQU 2   ; Center + 1 pair at 4px + 1 pair at 8px (Full)
-DEF WEAPON_WIDTH_4      EQU 5   ; ... + 12px
-DEF WEAPON_WIDTH_5      EQU 10   ; ... + 16px
+DEF WEAPON_WIDTH_LVL0   EQU 0   ; Only Center
+DEF WEAPON_WIDTH_LVL1   EQU 1   ; Center + 1 Pair (Total 3 Sprites wide)
+DEF WEAPON_WIDTH_LVL2   EQU 2   ; Center + 2 Pairs (Total 5 Sprites wide)
+DEF WEAPON_WIDTH_LVL3   EQU 3   ; Center + 3 Pairs (Total 7 Sprites wide) - MAX
+
 
 DEF HIT_DIST EQU 8   
 
@@ -150,10 +151,10 @@ DEF HIT_DIST EQU 8
 DEF UPGRADE_HEAL        EQU 0   ; Heal HP + MaxHP
 DEF UPGRADE_ATK_SPD     EQU 1   ; Reduce Cooldown
 DEF UPGRADE_RANGE       EQU 2   ; Increase Range
-DEF UPGRADE_SPREAD      EQU 3   ; Increase Spread (90->180->360)
-DEF UPGRADE_WIDTH       EQU 4   ; Increase Width
-DEF UPGRADE_DAMAGE      EQU 5   ; Increases Damage
-DEF UPGRADE_MOVESPEED   EQU 6   ; Reduces Move-Delay
+;DEF UPGRADE_SPREAD      EQU 3   ; Increase Spread (90->180->360)
+DEF UPGRADE_WIDTH       EQU 3   ; Increase Width
+DEF UPGRADE_DAMAGE      EQU 4   ; Increases Damage
+DEF UPGRADE_MOVESPEED   EQU 5   ; Reduces Move-Delay
 
 
 ; Game States

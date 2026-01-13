@@ -1208,8 +1208,6 @@ check_distance_despawn:
     push bc
     push de
 
-    DEF DESPAWN_LIMIT EQU 140 
-
     ; --- 1. Check Y Distance (16-Bit) ---
     ld a, [hli]         ; Enemy Y Low -> HL is now Y High
     ld e, a

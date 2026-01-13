@@ -46,7 +46,7 @@ call stop_lcd_safe
     ld d, 100               ; Safety Counter: 100 attempts
 .reroll_left:
     call Random4            ; Returns 0-15
-    cp 7                    ; Check valid range (0-6)
+    cp 6                    ; Check valid range (0-5)
     jr nc, .reroll_left_check
 
     ; Check if maxed
@@ -71,7 +71,7 @@ call stop_lcd_safe
     ld d, 100               ; Reset Safety Counter
 .reroll_right:
     call Random4
-    cp 7
+    cp 6
     jr nc, .reroll_right_check
     
     ; Check Duplicate
@@ -82,7 +82,9 @@ call stop_lcd_safe
     jr z, .reroll_right_check ; If equal, retry
     
     ; Check Maxed
-    call IsUpgradeMaxed
+    ld c, a                 ; Save ID in C
+    call IsUpgradeMaxed     ; this destroys A
+    ld a, c                 ; Restore Id from C
     jr nc, .right_found     ; If Carry Clear -> Valid!
 
 .reroll_right_check:
@@ -362,8 +364,8 @@ IsUpgradeMaxed:
 ; ======================================================================================================    
     cp UPGRADE_ATK_SPD
     jr z, .check_spd
-    cp UPGRADE_SPREAD
-    jr z, .check_spread
+    ;cp UPGRADE_SPREAD
+    ;jr z, .check_spread
     cp UPGRADE_WIDTH   
     jr z, .check_width
     cp UPGRADE_MOVESPEED
@@ -382,18 +384,18 @@ IsUpgradeMaxed:
     and a           ; Clear Carry
     ret
 
-.check_spread:
-    ld a, [wWeaponSpread]
-    cp WEAPON_SPREAD_360
-    jr z, .is_maxed
-    and a
-    ret
+;.check_spread:
+;    ld a, [wWeaponSpread]
+;    cp WEAPON_SPREAD_180
+;    jr z, .is_maxed
+;    and a
+;    ret
 
 .check_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_5
-    jr z, .is_maxed
-    and a
+    cp WEAPON_WIDTH_LVL3    ; Check against new Max (3)
+    jr z, .is_maxed         ; If 3, it is maxed
+    and a                   ; Clear Carry (Not Maxed)
     ret
 
 .check_move_speed:
@@ -420,8 +422,8 @@ GetUpgradeIcon:
     jr z, .icon_spd
     cp UPGRADE_RANGE
     jr z, .icon_range
-    cp UPGRADE_SPREAD
-    jr z, .icon_spread
+    ;cp UPGRADE_SPREAD
+    ;jr z, .icon_spread
     cp UPGRADE_WIDTH
     jr z, .icon_width
     cp UPGRADE_DAMAGE
@@ -439,17 +441,17 @@ GetUpgradeIcon:
 .icon_range:
     ld a, 70 ; Unique Target/Bow
     ret
-.icon_spread:
-    ld a, 71 ; Unique 3-Way Arrow
-    ret
+;.icon_spread:
+;    ld a, 71 ; Unique 3-Way Arrow
+;    ret
 .icon_width:
-    ld a, 72 ; Unique Wide Bar
+    ld a, 71 ; Unique Wide Bar
     ret
 .icon_dmg:
-    ld a, 73 ; NEW: Sword
+    ld a, 72 ; NEW: Sword
     ret
 .icon_mvspd:
-    ld a, 74 ; NEW: Boot
+    ld a, 73 ; NEW: Boot
     ret
 
 
@@ -463,8 +465,8 @@ ApplyUpgradeEffect:
     jr z, .do_atk_spd
     cp UPGRADE_RANGE
     jr z, .do_range
-    cp UPGRADE_SPREAD
-    jr z, .do_spread
+    ;cp UPGRADE_SPREAD
+    ;jr z, .do_spread
     cp UPGRADE_WIDTH
     jr z, .do_width
     cp UPGRADE_DAMAGE
@@ -505,38 +507,20 @@ ApplyUpgradeEffect:
     ld [hl], a
     ret
 
-.do_spread:
-    ld a, [wWeaponSpread]
-    cp WEAPON_SPREAD_360
-    ret z
-    inc a
-    ld [wWeaponSpread], a
-    ret
+;.do_spread:
+;    ld a, [wWeaponSpread]
+;    cp WEAPON_SPREAD_180
+;    ret z
+;    inc a
+;    ld [wWeaponSpread], a
+;    ret
 
 .do_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_1
-    jr z, .set_w2
-    cp WEAPON_WIDTH_2
-    jr z, .set_w3
-    cp WEAPON_WIDTH_3
-    jr z, .set_w4
-    cp WEAPON_WIDTH_4
-    jr z, .set_w5
-    ret
-
-.set_w2:
-    ld a, WEAPON_WIDTH_2
-    jr .save_width
-.set_w3:
-    ld a, WEAPON_WIDTH_3
-    jr .save_width
-.set_w4:
-    ld a, WEAPON_WIDTH_4
-    jr .save_width
-.set_w5:
-    ld a, WEAPON_WIDTH_5
-.save_width:
+    cp WEAPON_WIDTH_LVL3
+    ret z                   ; Safety: If already 3, do nothing
+    
+    inc a                   ; Simply increment the level (0 -> 1 -> 2 -> 3)
     ld [wWeaponWidth], a
     ret
 
@@ -798,33 +782,33 @@ upgrade_tiles_start:
     dw `00100000
 
     ; ID 70 - RANGE (Bow/Target)
-    dw `00011000
-    dw `00100100
+    dw `00000000
+    dw `01111110
+    dw `10000001
+    dw `00000000
+    dw `00111100
     dw `01000010
-    dw `10011001
-    dw `10011001
-    dw `01000010
-    dw `00100100
+    dw `00000000
     dw `00011000
 
     ; ID 71 - SPREAD (3-Way)
-    dw `00011000
-    dw `01011010
-    dw `10011001
-    dw `00011000
-    dw `00011000
-    dw `00011000
-    dw `00011000
-    dw `00000000
+    ;dw `00001000
+    ;dw `00101010
+    ;dw `01001001
+    ;dw `00001000
+    ;dw `00001000
+    ;dw `01001001
+    ;dw `00101010
+    ;dw `00001000
 
     ; ID 72 - WIDTH (Wide Bar)
     dw `00000000
-    dw `10000001
-    dw `11000011
+    dw `00000000
+    dw `00100100
+    dw `01000010
     dw `11111111
-    dw `11111111
-    dw `11000011
-    dw `10000001
+    dw `01000010
+    dw `00100100
     dw `00000000
 
     ; ID 73 - DAMAGE (Sword)
