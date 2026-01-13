@@ -11,6 +11,13 @@ init_weapon:
 
     ld a, WEAPON_WIDTH_LVL0    
     ld [wWeaponWidth], a
+
+    ld a, WEAPON_BASE_RANGE
+    ld [wPlayerAttackRange], a    ; Initialize dynamic range
+
+    ld a, WEAPON_COOLDOWN
+    ld [wPlayerAttackCooldown], a
+
     ret
 
 
@@ -89,7 +96,7 @@ draw_weapon:
 ; ======================================================================================================    
     ld a, [wWeaponActive]
     and a
-    jr z, .hide_weapon       ; Hide weapon if not active
+    jp z, .hide_weapon       ; Hide weapon if not active
 
     ld a, [wWeaponBaseDir]
     ld b, a                  ; B = Base Direction
@@ -101,26 +108,78 @@ draw_weapon:
     ld a, b                  
     call draw_single_wave
     
-    ; --- CHECK UPGRADE LEVEL ---
+    ; --- CHECK LEVEL 1 (+1 Direction) ---
     ld a, [wWeaponWidth]
     and a
-    jr z, .done              ; If Level 0, we are done
+    jr z, .done              ; If Level 0, done
 
-    ; --- WAVE 2: Direction + 1 (e.g. Right -> Up-Right) ---
+    ; Draw Dir + 1 (e.g. Right -> RightUp)
     ld a, b
-    inc a                    ; Direction + 1
-    and 7                    ; Wrap around 0-7
+    inc a
+    and 7
     call draw_single_wave
 
-    ; --- CHECK LEVEL 2 ---
+    ; --- CHECK LEVEL 2 (-1 Direction) ---
     ld a, [wWeaponWidth]
     cp 2
-    jr c, .done              ; If Level < 2, we are done
+    jr c, .done              ; If Level < 2, done
 
-    ; --- WAVE 3: Direction - 1 (e.g. Right -> Down-Right) ---
+    ; Draw Dir - 1 (e.g. Right -> RightDown)
     ld a, b
-    dec a                    ; Direction - 1
-    and 7                    ; Wrap around 0-7
+    dec a
+    and 7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 3 (+2 Direction) ---
+    ld a, [wWeaponWidth]
+    cp 3
+    jr c, .done              ; If Level < 3, done
+
+    ; Draw Dir + 2 (e.g. Right -> Up)
+    ld a, b
+    add 2
+    and 7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 4 (-2 Direction) ---
+    ld a, [wWeaponWidth]
+    cp 4
+    jr c, .done              ; If Level < 4, done
+
+    ; Draw Dir - 2 (e.g. Right -> Down)
+    ld a, b
+    sub 2
+    and 7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 5 (+3 Direction) ---
+    ld a, [wWeaponWidth]
+    cp 5
+    jr c, .done
+
+    ld a, b
+    add 3
+    and 7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 6 (-3 Direction) ---
+    ld a, [wWeaponWidth]
+    cp 6
+    jr c, .done
+
+    ld a, b
+    sub 3
+    and 7
+    call draw_single_wave
+
+    ; --- CHECK LEVEL 7 (+4 Direction / Opposite) ---
+    ld a, [wWeaponWidth]
+    cp 7
+    jr c, .done
+
+    ld a, b
+    add 4       ; Opposite side (180 degrees)
+    and 7
     call draw_single_wave
 
 .done:

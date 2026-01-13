@@ -120,16 +120,22 @@ DEF WEAPON_ANIM_DELAY    EQU 0   ; ANIMATION SPEED: Frames to wait between steps
 
 ; Incremement with upgrade
 DEF WEAPON_COOLDOWN      EQU 25  ; Attack Speed (Frames to wait AFTER attack finishes (Higher = Slower fire rate))
-DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
+;DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
 
+; Weapon Configuration
+DEF WEAPON_BASE_RANGE   EQU 24  ; Starting range (approx 4 tiles)
+DEF WEAPON_RANGE_INC    EQU 8   ; Growth per upgrade (1 tile)
+DEF WEAPON_MAX_RANGE    EQU 72  ; Hard Limit (Half screen width to prevent wrapping)
 
-; Weapon Width / Spread Levels
-; 0 = Single Shot
-; 1 = Single + +45 Grad
-; 2 = Single + +45 Grad + -45 Grad
-DEF WEAPON_WIDTH_LVL0   EQU 0
-DEF WEAPON_WIDTH_LVL1   EQU 1
-DEF WEAPON_WIDTH_LVL2   EQU 2   ; MAX
+; Weapon Width Levels (Number of extra sprite pairs/singles)
+DEF WEAPON_WIDTH_LVL0   EQU 0   ; Single (1 Direction)
+DEF WEAPON_WIDTH_LVL1   EQU 1   ; +1 (2 Directions)
+DEF WEAPON_WIDTH_LVL2   EQU 2   ; +1 (3 Directions)
+DEF WEAPON_WIDTH_LVL3   EQU 3   ; +1 (4 Directions)
+DEF WEAPON_WIDTH_LVL4   EQU 4   ; +1 (5 Directions)
+DEF WEAPON_WIDTH_LVL5   EQU 5   ; +1 (6 Directions)
+DEF WEAPON_WIDTH_LVL6   EQU 6   ; +1 (7 Directions)
+DEF WEAPON_WIDTH_LVL7   EQU 7   ; +1 (8 Directions / Full Circle) - MAX
 
 DEF HIT_DIST EQU 8   
 

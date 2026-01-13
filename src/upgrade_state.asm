@@ -364,6 +364,8 @@ IsUpgradeMaxed:
 ; ======================================================================================================    
     cp UPGRADE_ATK_SPD
     jr z, .check_spd
+    cp UPGRADE_RANGE
+    jr z, .check_range
     cp UPGRADE_WIDTH   
     jr z, .check_width
     cp UPGRADE_MOVESPEED
@@ -384,7 +386,7 @@ IsUpgradeMaxed:
 
 .check_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_LVL2
+    cp WEAPON_WIDTH_LVL7
     jr z, .is_maxed
     and a
     ret
@@ -395,6 +397,13 @@ IsUpgradeMaxed:
     jr z, .is_maxed
     and a           ; Clear Carry (Available)
     ret
+
+.check_range:
+    ld a, [wPlayerAttackRange]
+    cp WEAPON_MAX_RANGE     ; Compare current with Max
+    jr nc, .is_maxed        ; If Current >= Max, it is maxed
+    and a                   ; Clear Z flag (Not maxed)
+    ret    
 
 .is_maxed:
     scf             ; Set Carry Flag
@@ -451,8 +460,6 @@ ApplyUpgradeEffect:
     jr z, .do_atk_spd
     cp UPGRADE_RANGE
     jr z, .do_range
-    ;cp UPGRADE_SPREAD
-    ;jr z, .do_spread
     cp UPGRADE_WIDTH
     jr z, .do_width
     cp UPGRADE_DAMAGE
@@ -483,22 +490,23 @@ ApplyUpgradeEffect:
     ret
 
 .do_range:
-    ld hl, wPlayerAttackRange
-    ld a, [hl]
-    add 10
-    cp 100
-    jr c, .range_ok
-    ld a, 100
-.range_ok:
-    ld [hl], a
+    ld a, [wPlayerAttackRange]
+    
+    ; --- Safety Check ---
+    cp WEAPON_MAX_RANGE     ; Check if already at limit
+    ret nc                  ; If A >= Max, do nothing
+    
+    ; --- Apply Increase ---
+    add WEAPON_RANGE_INC    ; Add 8 Pixels
+    ld [wPlayerAttackRange], a
     ret
 
 .do_width:
     ld a, [wWeaponWidth]
-    cp WEAPON_WIDTH_LVL2
+    cp WEAPON_WIDTH_LVL7
     ret z                   
     
-    inc a                   ; 0 -> 1 -> 2
+    inc a                   ; 0 -> 1 -> 2 -> 3 -> 4
     ld [wWeaponWidth], a
     ret
 

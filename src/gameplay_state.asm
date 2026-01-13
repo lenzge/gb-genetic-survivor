@@ -141,14 +141,6 @@ init_gameplay_state:
 
     call init_weapon
 
-    ; --- Init Upgradeable Stats ---
-    ld a, WEAPON_COOLDOWN
-    ld [wPlayerAttackCooldown], a
-    
-    ld a, WEAPON_WAVE_MAX_DIST
-    ld [wPlayerAttackRange], a
-    ; Spread & Width are set in init_weapon, so that is fine.
-
 
     ; --- Clear OAM RAM ---
     ; Crucial: Sets all Y positions to 0 (Hidden) until drawn
