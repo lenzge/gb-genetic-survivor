@@ -214,13 +214,13 @@ draw_upgrade_labels:
     
     ; --- LEFT LABEL ---
     ; Row 11, Col 2 (Left aligned)
-    ld hl, _SCRN0 + (32 * 11) + 2   
+    ld hl, _SCRN0 + (32 * 11) + 3   
     ld a, [wUpgradeOptionLeft]
     call DrawLabelString
 
     ; --- RIGHT LABEL ---
     ; Row 11, Col 11 (Left aligned relative to right box)
-    ld hl, _SCRN0 + (32 * 11) + 11  
+    ld hl, _SCRN0 + (32 * 11) + 12  
     ld a, [wUpgradeOptionRight]
     call DrawLabelString
     ret
@@ -258,12 +258,12 @@ LabelTable:
     dw Str_Dmg
     dw Str_Mov
 
-Str_Heal: db "+Health ", 0
-Str_Spd:  db "+AtkSpd ", 0
-Str_Rng:  db "+Range ", 0
-Str_Wid:  db "+AtkDir ", 0
-Str_Dmg:  db "+Damage ", 0
-Str_Mov:  db "+MoveSpd ", 0
+Str_Heal: db "Health ", 0
+Str_Spd:  db "AtkSpd ", 0
+Str_Rng:  db "Range ", 0
+Str_Wid:  db "AtkDir ", 0
+Str_Dmg:  db "Damage ", 0
+Str_Mov:  db "MoveSpd ", 0
 
 
 

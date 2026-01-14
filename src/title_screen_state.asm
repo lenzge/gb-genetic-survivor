@@ -3,68 +3,114 @@ SECTION "Title Screen State", ROM0
 
 init_title_screen:
 ; ======================================================================================================
-    call stop_lcd_safe  ; For safe VRAM access
+    call stop_lcd_safe  ; Safe VRAM access
 
-    ; --- Reset Camera Position ---
-    ; Fixes the issue where the "Press Start" text is off-screen because
-    ; the camera values from gameplay were still active.
+    ; --- Reset Scroll & Window Positions ---
     xor a
-    ld [rSCX], a        ; Reset Scroll X
-    ld [rSCY], a        ; Reset Scroll Y
-    ld [rWX], a         ; Reset Window X position
-    ld [rWY], a         ; Reset Window Y position
+    ld [rSCX], a        
+    ld [rSCY], a        
+    ld [rWX], a         
+    ld [rWY], a         
 
-    ; --- Clear VRAM (Tiles) ---
-    ; Clear the VRAM tile data ($8000 - $97FF) to ensure no gameplay artifacts 
-    ; (like player sprites or map tiles) remain in video memory.
+    ; --- Clear VRAM ---
+    ; Clear tile data area to ensure no artifacts remain
     ld hl, $8000
-    ld bc, $1800        ; Size of tile data area
-    xor a               ; Fill with 0
+    ld bc, $1800        
+    xor a               
     call memfill
 
 
-    ; --- LOAD FONT (New Text Engine) ---
-    ; Instead of loading custom tiles manually, we load the full ASCII font
+    ; --- LOAD TITLE GRAPHICS ---
+    
+    ; 1. Load Background Tiles (From PNG conversion)
+    ; Load to $8000 (Tile ID 0)
+    ld de, TitleTiles
+    ld hl, $8000
+    ld bc, TitleTilesEnd - TitleTiles
+    call memcopy
+
+    ; 2. Load Background Map (Row-by-Row Copy)
+    ; We cannot use a simple memcopy because the image is 20 tiles wide,
+    ; but the hardware background map is 32 tiles wide.
+    ; We must copy 20 bytes, then skip 12 bytes in VRAM, repeat 18 times.
+
+    ld de, TitleMap         ; Source (Your packed tilemap)
+    ld hl, _SCRN0           ; Dest (VRAM Start)
+    ld b, 18                ; Loop Counter: Height (18 Rows)
+
+.copy_map_loop:
+    push bc                 ; Save Row Counter
+    ld c, 20                ; Copy Count: Width (20 Tiles)
+
+.copy_row_inner:
+    ld a, [de]              ; Load Tile ID from Source
+    inc de                  ; Advance Source Pointer
+    
+    push af                 ; Save Value
+    .wait_vram:             ; Wait for VRAM accessibility
+    ldh a, [rSTAT]
+    and 2
+    jr nz, .wait_vram
+    pop af                  ; Restore Value
+    
+    ld [hli], a             ; Write to VRAM and increment Dest
+    dec c
+    jr nz, .copy_row_inner  ; Continue until 20 tiles are copied
+
+    ; --- End of Row Adjustment ---
+    ; HL is now at column 20. We need to jump to column 0 of the next row.
+    ; Hardware Map Width is 32. We just wrote 20.
+    ; Difference = 12 bytes to skip.
+    
+    ld a, l
+    add 12                  ; Add 12 to Low Byte
+    ld l, a
+    ld a, h
+    adc 0                   ; Add Carry to High Byte if needed
+    ld h, a
+
+    pop bc                  ; Restore Row Counter
+    dec b
+    jr nz, .copy_map_loop   ; Process next row
+
+
+    ; --- LOAD FONT ---
+    ; We load the font AFTER the background image tiles.
+    ; Based on constants.inc, this now loads at Tile ID 128 ($8800).
     call LoadFont
 
 
-    ; --- Load Background Map ---
-    ; Fill screen with empty space (Space is mapped to ID 0 in our engine logic if Font starts later, 
-    ; but physically Font Tile 0 is Space. Let's make sure background is clean).
-    ; We use the Tile ID for "Space" which is FONT_START_TILE (because ASCII 32 - 32 + Base = Base).
-    
-    ld a, FONT_START_TILE   ; Load the Tile ID for 'Space'
-    ld hl, _SCRN0           ; $9800
-    ld bc, 1024             ; 32x32 Map
-    call memfill            ; Fills a memory area with a specific byte value
-
-
     ; --- DRAW TEXT: "PRESS START" ---
+    ; We draw this text directly onto the background map, overwriting 
+    ; the black bottom part of your logo image.
     
     ; 1. Draw "PRESS"
-    ; Position: Row 8, Column 8 (Centered-ish)
-    ld hl, _SCRN0 + (8 * 32) + 8
+    ; Position: Row 14 (lower half), Column 8 (Centered)
+    ld hl, _SCRN0 + (14 * 32) + 8
     ld de, Str_Press
     call PrintString
     
     ; 2. Draw "START"
-    ; Position: Row 10, Column 8
-    ld hl, _SCRN0 + (10 * 32) + 8
+    ; Position: Row 16, Column 8
+    ld hl, _SCRN0 + (16 * 32) + 8
     ld de, Str_Start
     call PrintString
 
 
-    ; --- Reset Variables ---
+; --- Reset Variables ---
     xor a
-    ld [wGameState], a      ; Make sure we are in state 0
-    ld [wTitleTimer], a     ; Set prompt animation timer 0
+    ld [wGameState], a      
+    ld [wTitleTimer], a
+    
+    ld a, 1                 ; Force a redraw on first frame
+    ld [wTemp], a           ; Set wTemp to "Invisible" so it switches to "Visible" immediately  
 
 
-    ; --- Set palet ---
+    ; --- Palette Setup ---
     ld a, %11100100
     ld [rBGP], a
 
-    ; --- Turn LCD on ---
+    ; --- Turn LCD ON ---
     ; Enable BG and Display
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_BG8000
     ld [rLCDC], a
@@ -73,68 +119,105 @@ init_title_screen:
 
 
 ; --- STRINGS ---
-Str_Press: db "PRESS", 0
-Str_Start: db "START", 0
+Str_Press:       db "PRESS", 0
+Str_Press_Clear: db "     ", 0  ; 5 Spaces to overwrite "PRESS"
+
+Str_Start:       db "START", 0
+Str_Start_Clear: db "     ", 0  ; 5 Spaces to overwrite "START"
 
 
 
 update_title_screen:
 ; ======================================================================================================    
-    ; Read Input
+    ; --- 1. Read Input (Start Button) ---
     ld a, [wNewKeys]
     and PADF_START
-    jr nz, .start_pressed           ; Return if start not pressed (stay in Title Screen)
+    jr nz, .start_pressed           ; Return if start not pressed
 
 
-    ; --- Blink Logic Calculation ----------------------------------------------------------------------
-    ; Calculate palet BEFORE VBlank, but write it AFTERWARDS
+    ; --- 2. Blink Logic (Now running at correct 60 FPS) -----------------------------------------------
+    
     ld hl, wTitleTimer
-    inc [hl]                ; Timer + 1
+    inc [hl]                ; Increment Timer (1 per frame = 60 per second)
 
-    ; BLINK SPEED SETTING
-    ; bit 4 = Fast (approx 4x per sec)
-    ; bit 5 = Normal (approx 2x per sec)
-    ; bit 6 = Slow (approx 1x per sec)
+    ld a, [hl]
+    cp 250                 ; Cycle Limit: 120 Frames = 2 Seconds
+    jr c, .check_phase      ; If < 120, proceed
     
-    bit 7, [hl]             ; Check Bit 5 (32 Frames ON, 32 Frames OFF)
-    jr nz, .set_invisible
+    ; --- Timer Limit Reached: Reset ---
+    xor a
+    ld [hl], a              ; Reset Timer to 0
+
+.check_phase:
+    ; A contains current timer (0-119)
+    ; 0 to 79   -> Visible (1.33s)
+    ; 80 to 119 -> Invisible (0.66s)
     
-    .set_visible:
-    ld b, %11100100         ; Standard palette (Text visible)
-    jr .wait_vblank
+    cp 125                 ; Split Point
+    jr c, .state_visible    ; If < 80 -> Visible
     
-    .set_invisible:
-    ld b, %00000000         ; White palette (Text invisible)
+    ; --- STATE: INVISIBLE ---
+    ld a, 1                 ; Set State ID 1
+    jr .check_change
 
-    ; --- Wait for start of VBlank (New Frame) ---
-    ; Important to keep 60fps constant
-    .wait_vblank:
-    ld a, [rLY]
-    cp 144
-    jr c, .wait_vblank
+.state_visible:
+    ; --- STATE: VISIBLE ---
+    xor a                   ; Set State ID 0
 
-    ld a, b                 ; Load B in A
-    ld [rBGP], a            ; Refresh palette (now it blinks!)
+.check_change:
+    ld b, a                 ; New State -> B
+    ld a, [wTemp]           ; Old State -> A
+    cp b                    ; Compare
+    jr z, .sync_fps         ; If equal, skip drawing but GO TO SYNC
 
-    ret     ; Back to main loop
-
+    ; --- Apply Change ---
+    ld a, b                 
+    ld [wTemp], a           
     
+    and a                   
+    jr nz, .draw_empty
+
+.draw_text:
+    ld hl, _SCRN0 + (14 * 32) + 8
+    ld de, Str_Press
+    call PrintString
+    ld hl, _SCRN0 + (16 * 32) + 8
+    ld de, Str_Start
+    call PrintString
+    jr .sync_fps            ; Done drawing, go to sync
+
+.draw_empty:
+    ld hl, _SCRN0 + (14 * 32) + 8
+    ld de, Str_Press_Clear
+    call PrintString
+    ld hl, _SCRN0 + (16 * 32) + 8
+    ld de, Str_Start_Clear
+    call PrintString
+    ; Fall through to sync...
+
+
+    ; --- 3. SYNC TO 60 FPS (IMPORTANT) ----------------------------------------------------------------
+.sync_fps:
+    ldh a, [rLY]            ; Read current scanline
+    cp 144                  ; Check if VBlank (Line 144+) reached
+    jr c, .sync_fps         ; If not, wait. This locks the loop to 60Hz.
+
+    ret
+
+
     ; --- Init Game when start is pressed --------------------------------------------------------------
-    .start_pressed:
-    
-    ; --- Seed RNG ---
-    ld a, [rDIV]            ; Read hardware timer (increments 16384 times/sec)
+.start_pressed:
+    ; Seed RNG
+    ld a, [rDIV]
     ld b, a
-    ld a, [wTitleTimer]     ; Read our frame timer
-    xor b                   ; Mix them
-    ld [wRandomSeed], a     ; Seed the RNG
+    ld a, [wTitleTimer]
+    xor b
+    ld [wRandomSeed], a
     
-    ; --- Init Genomes ---
-    call init_genomes       ; Generate new random genomes for this run
+    ; Init Genomes & Game
+    call init_genomes
+    call init_gameplay_state
     
-    call init_gameplay_state    ; Init Game
-    
-    ld a, STATE_GAMEPLAY        ; Change state
+    ld a, STATE_GAMEPLAY
     ld [wGameState], a
-
     ret
