@@ -1,5 +1,3 @@
-
-
 SECTION "Title Screen State", ROM0
 
 
@@ -7,7 +5,7 @@ init_title_screen:
 ; ======================================================================================================
     call stop_lcd_safe  ; For safe VRAM access
 
-    ; --- NEW: Reset Camera Position ---
+    ; --- Reset Camera Position ---
     ; Fixes the issue where the "Press Start" text is off-screen because
     ; the camera values from gameplay were still active.
     xor a
@@ -16,7 +14,7 @@ init_title_screen:
     ld [rWX], a         ; Reset Window X position
     ld [rWY], a         ; Reset Window Y position
 
-    ; --- NEW: Clear VRAM (Tiles) ---
+    ; --- Clear VRAM (Tiles) ---
     ; Clear the VRAM tile data ($8000 - $97FF) to ensure no gameplay artifacts 
     ; (like player sprites or map tiles) remain in video memory.
     ld hl, $8000
@@ -25,58 +23,36 @@ init_title_screen:
     call memfill
 
 
-    ; --- Load tiles ---
-    ld de, TitleTiles
-    ld hl, $9000            ; Wir nutzen Block 1 ($9000) für Text/UI, damit es sich nicht mit Sprites beißt
-    ld bc, TitleTilesEnd - TitleTiles
-    call memcopy
+    ; --- LOAD FONT (New Text Engine) ---
+    ; Instead of loading custom tiles manually, we load the full ASCII font
+    call LoadFont
+
 
     ; --- Load Background Map ---
-    ; For now we make everything white
-    xor a                   ; ID 0 = white
+    ; Fill screen with empty space (Space is mapped to ID 0 in our engine logic if Font starts later, 
+    ; but physically Font Tile 0 is Space. Let's make sure background is clean).
+    ; We use the Tile ID for "Space" which is FONT_START_TILE (because ASCII 32 - 32 + Base = Base).
+    
+    ld a, FONT_START_TILE   ; Load the Tile ID for 'Space'
     ld hl, _SCRN0           ; $9800
     ld bc, 1024             ; 32x32 Map
     call memfill            ; Fills a memory area with a specific byte value
 
-    ; --- Draw Press Start ---
-    ; For now just hardcoded
-    ld hl, _SCRN0 + (7 * 32) + 6  ; row 7, column 6
+
+    ; --- DRAW TEXT: "PRESS START" ---
     
-    ; We draw the tiles one after the other (indices relative to the start at $9000 -> Tile $80 start)
-    ; TitleTiles starts at index $00 in the $9000 block, which corresponds to Tile ID $100 (or $00 with signed access).
-    ; Since we are using standard mode ($8000-$97FF), and $9000 is block 2...
-    ; For simplicity, we use block 0 ($8000) and temporarily overwrite the game tiles.
+    ; 1. Draw "PRESS"
+    ; Position: Row 8, Column 8 (Centered-ish)
+    ld hl, _SCRN0 + (8 * 32) + 8
+    ld de, Str_Press
+    call PrintString
     
-    ld de, TitleTiles
-    ld hl, $8000
-    ld bc, TitleTilesEnd - TitleTiles
-    call memcopy
-    
-    ; Draw "PRESS" (Zeile 8)
-    ld hl, _SCRN0 + (8 * 32) + 5
-    ld a, 1  ; Tile 'P'
-    ld [hli], a
-    ld a, 2  ; Tile 'R'
-    ld [hli], a
-    ld a, 3  ; Tile 'E'
-    ld [hli], a
-    ld a, 4  ; Tile 'S'
-    ld [hli], a
-    ld a, 4  ; Tile 'S'
-    ld [hli], a
-    
-    ; Draw "START" one row deeper
-    ld hl, _SCRN0 + (10 * 32) + 5
-    ld a, 4  ; Tile 'S'
-    ld [hli], a
-    ld a, 5  ; Tile 'T'
-    ld [hli], a
-    ld a, 6  ; Tile 'A'
-    ld [hli], a
-    ld a, 2  ; Tile 'R'
-    ld [hli], a
-    ld a, 5  ; Tile 'T'
-    ld [hli], a
+    ; 2. Draw "START"
+    ; Position: Row 10, Column 8
+    ld hl, _SCRN0 + (10 * 32) + 8
+    ld de, Str_Start
+    call PrintString
+
 
     ; --- Reset Variables ---
     xor a
@@ -89,10 +65,16 @@ init_title_screen:
     ld [rBGP], a
 
     ; --- Turn LCD on ---
+    ; Enable BG and Display
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_BG8000
     ld [rLCDC], a
     
-ret
+    ret
+
+
+; --- STRINGS ---
+Str_Press: db "PRESS", 0
+Str_Start: db "START", 0
 
 
 
@@ -109,17 +91,20 @@ update_title_screen:
     ld hl, wTitleTimer
     inc [hl]                ; Timer + 1
 
-    ; Check Bit 4 (16 Frames on, 16 Frames off ->  2x per second)
-    ; fastest 0 <--> 7 slowest
-    bit 7, [hl]             
+    ; BLINK SPEED SETTING
+    ; bit 4 = Fast (approx 4x per sec)
+    ; bit 5 = Normal (approx 2x per sec)
+    ; bit 6 = Slow (approx 1x per sec)
+    
+    bit 7, [hl]             ; Check Bit 5 (32 Frames ON, 32 Frames OFF)
     jr nz, .set_invisible
     
     .set_visible:
-    ld b, %11100100         ; Standart palet
+    ld b, %11100100         ; Standard palette (Text visible)
     jr .wait_vblank
     
     .set_invisible:
-    ld b, %00000000         ; All white
+    ld b, %00000000         ; White palette (Text invisible)
 
     ; --- Wait for start of VBlank (New Frame) ---
     ; Important to keep 60fps constant
@@ -129,7 +114,7 @@ update_title_screen:
     jr c, .wait_vblank
 
     ld a, b                 ; Load B in A
-    ld [rBGP], a            ; Refresh palet (now it blinks!)
+    ld [rBGP], a            ; Refresh palette (now it blinks!)
 
     ret     ; Back to main loop
 
@@ -145,92 +130,11 @@ update_title_screen:
     ld [wRandomSeed], a     ; Seed the RNG
     
     ; --- Init Genomes ---
-    call init_genomes        ; Generate new random genomes for this run
+    call init_genomes       ; Generate new random genomes for this run
     
     call init_gameplay_state    ; Init Game
     
     ld a, STATE_GAMEPLAY        ; Change state
     ld [wGameState], a
 
-ret
-
-
-
-
-; Press Start Tiles
-; ======================================================================================================
-TitleTiles:
-
-    ; Tile 0: Leer
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-    dw `00000000
-
-    ; Tile 1: P
-    dw `11111000
-    dw `10001000
-    dw `10001000
-    dw `11111000
-    dw `10000000
-    dw `10000000
-    dw `10000000
-    dw `00000000
-
-    ; Tile 2: R
-    dw `11111000
-    dw `10001000
-    dw `10001000
-    dw `11111000
-    dw `10100000
-    dw `10010000
-    dw `10001000
-    dw `00000000
-
-    ; Tile 3: E
-    dw `11111000
-    dw `10000000
-    dw `10000000
-    dw `11110000
-    dw `10000000
-    dw `10000000
-    dw `11111000
-    dw `00000000
-
-    ; Tile 4: S
-    dw `01111000
-    dw `10000000
-    dw `10000000
-    dw `01110000
-    dw `00001000
-    dw `00001000
-    dw `11110000
-    dw `00000000
-
-    ; Tile 5: T
-    dw `11111000
-    dw `00100000
-    dw `00100000
-    dw `00100000
-    dw `00100000
-    dw `00100000
-    dw `00100000
-    dw `00000000
-
-    ; Tile 6: A
-    dw `00100000
-    dw `01010000
-    dw `10001000
-    dw `10001000
-    dw `11111000
-    dw `10001000
-    dw `10001000
-    dw `00000000
-
-TitleTilesEnd:
-
-    
+    ret

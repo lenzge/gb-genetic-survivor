@@ -478,30 +478,3 @@ check_player_collision:
     pop hl  ; Discard return address to update_gameplay_state
 
     ret     ; Now jumps directly back to main.asm -> main_loop
-
-
-
-player_tile_start:
-; ======================================================================================================
-    player_mage_frame1:
-    dw `00033000 
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03222230 
-    dw `03300330 
-    
-    
-    player_mage_frame2:
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03211230 
-    dw `03322330 
-    dw `00333300 
-    
-player_tile_end:
