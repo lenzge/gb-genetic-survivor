@@ -606,8 +606,8 @@ check_visual_collision:
     ld d, h
     ld e, l
 
-    ; 2. Get Tile ID / Genome Index (Offset 15)
-    ld bc, OFF_ENEMY_GENE_TILE
+    ; 2. Get Genome Index (Offset 8)
+    ld bc, OFF_ENEMY_GENOME_INDEX ; Should be 8
     add hl, bc
     ld a, [hl]      ; A = Genome Index
 

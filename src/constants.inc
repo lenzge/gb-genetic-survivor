@@ -1,11 +1,13 @@
 ; Genome data constants
 ; ======================================================================================================
 DEF GENOME_BASE             EQU $C100        ; Reserve memory block for all genomes
-DEF GENOME_COUNT            EQU 3            ; Number of genomes
+DEF GENOME_COUNT            EQU 16            ; Number of genomes
+DEF GENOME_FAMILY_COUNT     EQU 4            ; Number of different families (types) of genomes (must match the defined tiles in enemies)
+DEF GENOME_MEMBER_COUNT     EQU 4            ; Number of members per family
 DEF GENOME_STRUCT_SIZE      EQU 11           ; Total bytes per genome in WRAM
 ; --- Genome Struct Layout ---
 ; Total Size: 11 Bytes
-DEF OFF_GENOME_GENE_TYPE    EQU 0 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_GENOME_INDEX        EQU 0 ; Byte - Index of this genome (0-15) - REPLACES AI TYPE
 DEF OFF_GENOME_GENE_SPEED   EQU 1 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_GENOME_GENE_MAX_HP  EQU 2 ; Byte - Maximum HP
 DEF OFF_GENOME_GENE_DAMAGE  EQU 3 ; Byte - Damage to Player on Contact
@@ -24,7 +26,7 @@ DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
 ; Enemy data constants
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C200        ; Reserve memory block for all enemies
-DEF ENEMY_COUNT             EQU 13           ; Number of enemies (1 - 20)
+DEF ENEMY_COUNT             EQU 14           ; Number of enemies (1 - 20)
 DEF ENEMY_RESPAWN_DELAY     EQU 1            ; Frames to wait before respawn (60 = 1 sec)(can not be 0)
 
 ; --- Enemy Struct Layout ---
@@ -37,11 +39,11 @@ DEF OFF_ENEMY_CURRENT_HP    EQU 6 ; Byte - 0=Dead, otherwise Alive with current 
 DEF OFF_ENEMY_STATE         EQU 7 ; Byte - Internal State Timer (not inherited)
 
 ; --- Genes (Mutable Parameters) ---
-DEF OFF_ENEMY_GENE_TYPE     EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_ENEMY_GENOME_INDEX  EQU 8 ; Byte - Index of the parent Genome (0-15) - REUSES GENE TYPE SLOT!
 DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
-DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Ineria
+DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Inertia
 DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Avoidance
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Spiral
 DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
@@ -79,7 +81,7 @@ DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Cent
 DEF PLAYER_MOVE_DELAY     EQU 0   
 DEF PLAYER_MOVE_ANIM_SPEED EQU 10  ; Animation speed (higher = slower)
 
-DEF PLAYER_DAMAGE   EQU 30
+DEF PLAYER_DAMAGE   EQU 32
 
 DEF PLAYER_START_HP     EQU 90 ; (0-180)
 DEF PLAYER_HITBOX_SIZE  EQU 5   ; Pixel distance for collision (1/2 width + buffer)

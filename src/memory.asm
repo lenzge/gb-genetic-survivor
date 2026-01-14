@@ -24,6 +24,7 @@ SECTION "ShadowOAM", WRAM0[_OAMRAM]
 SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
 wTemp2:         ds 1    ; Temporary byte 2
+wTemp3:         ds 1    ; Temporary byte 3
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
 wKillCount:     ds 1    ; Counter for killed enemies
