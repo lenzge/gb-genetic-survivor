@@ -163,3 +163,8 @@ DEF STATE_CREDITS_SCREEN EQU 3  ; TODO: implement
 ; Title Screen
 ; ======================================================================================================
 DEF TITLE_BLINK_SPEED EQU 45   ; higher = slower
+
+
+; Text Engine Constants
+; ======================================================================================================
+DEF FONT_START_TILE      EQU 80  ; Start Index for ASCII Font in VRAM ($8500)
