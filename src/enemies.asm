@@ -408,21 +408,23 @@ SpawnSingleEnemy:
     ; NEW: Select a random genome from wGenomeData and copy it
     
     ; 1. Select Random Genome Index (0 to GENOME_COUNT-1)
-    call Random4
-    and 3                ; Limit to 0-3
-    cp GENOME_COUNT      ; Check if < GENOME_COUNT
-    jr c, .index_ok
-    xor a               ; If >= GENOME_COUNT (e.g. 3), set to 0 -> Genome 0 is more dominant!
-    .index_ok:
+    ; Rejection Sampling: Keep rolling until we get a number < GENOME_COUNT
+.pick_genome_loop:
+    call Random4        ; Returns 0-15
+                        ; Note: If GENOME_COUNT is 16, this covers 0-15 perfectly.
+                        ; If GENOME_COUNT is < 16, we use rejection sampling.
+    
+    cp GENOME_COUNT     
+    jr nc, .pick_genome_loop ; If >= GENOME_COUNT, try again (only needed if COUNT < 16)
     
     ; 2. Calculate Source Address (wGenomeData + Index * GENOME_STRUCT_SIZE)
     ; We use a loop to be safe against changing GENOME_STRUCT_SIZE and to preserve DE
     
-    push de             ; Save Enemy Pointer (Important! We need this later to write genes)
+    push de             ; Save Enemy Pointer
     
     ld hl, wGenomeData
     
-    ; A contains Index (0-3)
+    ; A contains Index
     and a
     jr z, .calc_done    ; If Index is 0, we are already at the start
     
@@ -439,9 +441,11 @@ SpawnSingleEnemy:
     
     ; HL now points to the selected Genome Source
     
-    ; 3. Copy 8 Genes to Enemy Struct (DE)
-    ; Genes are contiguous: Type, Speed, MaxHP, Damage, A, B, C, TileID
-    ld b, 8             ; Copy 8 Bytes
+    ; 3. Copy Genes to Enemy Struct (DE)
+    ; Genes in Genome:     Index(0), Speed(1), HP(2), Dmg(3), A(4), B(5), C(6), Tile(7)
+    ; Target in Enemy:     Index(8), Speed(9), HP(10), Dmg(11), A(12), B(13), C(14), Tile(15)
+    
+    ld b, 8             ; Copy remaining 8 Genes
     
     .copy_genes:
     ld a, [hli]         ; Load from Genome
@@ -485,7 +489,7 @@ SpawnSingleEnemy:
     sla a               ; A = Points * 32
     add 128             ; Base HP
     ld [hl], a          ; Store Max HP
-    
+
     ; --- Fix Damage (Offset 11) ---
     inc hl              ; HL -> Offset 11 (Damage)
     ld a, [hl]          ; Load Raw Damage (0-7)
@@ -613,7 +617,6 @@ update_enemies:
     push hl                 ; Push 1# Enemy Pointer
 
     ; --- NEW: Check Distance & Respawn if too far ---
-    ; We check this first. If enemy is respawned, it gets new coordinates immediately.
     call check_distance_despawn
     
     ; Note: HL is preserved by the call, pointing to Enemy Start
@@ -1063,20 +1066,15 @@ update_enemies:
     pop hl                  ; Restore Base Pointer
 
 
-; --- Get AI Type (Offset 8) ---
+; --- Get Genome Index (Offset 8) ---
     push hl                 ; Push 3# Enemy Pointer
-    ld bc, OFF_ENEMY_GENE_TYPE
+    ld bc, OFF_ENEMY_GENOME_INDEX
     add hl, bc
     ld a, [hl]
     pop hl                  ; Restore 3# Enemy Pointer
     
-    ; --- Dispatcher ---
-    and 1
-    cp 0                    
-    call z, ai_chaser_update
-
-    cp 1
-    call z, ai_chaser_update ;DEBUGGING ai_zigzag_update
+    ; --- MOVE ---
+    call ai_chaser_update
 
     jr .next_enemy_iteration
 
@@ -1107,10 +1105,10 @@ update_enemies:
     ; --- FITNESS PROPAGATION ---
     push de                 ; Save Enemy Pointer
     
-    ; 1. Get Tile ID (Genome Index)
-    ld bc, OFF_ENEMY_GENE_TILE
+    ; 1. Get Genome Index (NEW: Use OFF_ENEMY_GENOME_INDEX)
+    ld bc, OFF_ENEMY_GENOME_INDEX
     add hl, bc
-    ld a, [hl]              ; A = Tile ID (0, 1, 2)
+    ld a, [hl]              ; A = Genome Index (0-15)
     
     ; 2. Calculate Genome Address
     ; HL = GENOME_BASE + (A * GENOME_STRUCT_SIZE)
@@ -1207,8 +1205,6 @@ check_distance_despawn:
     push hl
     push bc
     push de
-
-    DEF DESPAWN_LIMIT EQU 140 
 
     ; --- 1. Check Y Distance (16-Bit) ---
     ld a, [hli]         ; Enemy Y Low -> HL is now Y High
@@ -1318,10 +1314,10 @@ check_distance_despawn:
     push de         ; CRITICAL: Save Enemy Start for the final call to SpawnSingleEnemy
     
     ; --- 2. Calculate Genome Pointer ---
-    ; Get Tile ID (Offset 15)
-    ld hl, OFF_ENEMY_GENE_TILE
+    ; Get Genome Index (Offset 24)
+    ld hl, OFF_ENEMY_GENOME_INDEX
     add hl, de
-    ld a, [hl]      ; A = Tile ID
+    ld a, [hl]      ; A = Genome Index
     
     ; Calc Pointer: HL = GENOME_BASE + (A * 11)
     ld l, a
@@ -1779,459 +1775,6 @@ ai_chaser_update:
     pop hl ; Signed dy
     ret
 
-.continue_last_move:
-    ; HL = Enemy Pointer
-    push hl             ; Save Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, [hl]
-    pop hl              ; Restore Enemy Pointer
-
-    cp DIR_RIGHT
-    jr z, .force_right
-    cp DIR_LEFT
-    jr z, .force_left
-    cp DIR_UP
-    jr z, .force_up
-    cp DIR_DOWN
-    jr z, .force_down
-    ret
-
-    .force_right:
-    inc hl
-    inc hl          ; Point to X
-    ld a, [hl]
-    add 1
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    ret
-
-    .force_left:
-    inc hl
-    inc hl          ; Point to X
-    ld a, [hl]
-    sub 1
-    ld [hli], a
-    ld a, [hl]
-    sbc 0
-    ld [hl], a
-    ret
-
-    .force_down:
-    ; Y is at HL
-    ld a, [hl]
-    add 1
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    ret
-
-    .force_up:
-    ld a, [hl]
-    sub 1
-    ld [hli], a
-    ld a, [hl]
-    sbc 0
-    ld [hl], a
-    ret
-
-
-; AI TYPE 1: ZIGZAG
-; Moves towards the player in a zigzag pattern
-; Input: HL = Pointer to Enemy Struct (Start)
-; =======================================================================================================
-ai_zigzag_update:
-
-    ; HL points to Enemydata Start (Y Low)
-
-    push hl                     ; Save Start Ptr
-    ld bc, OFF_ENEMY_MOVE_TIMER ; Using as Wait Timer
-    add hl, bc
-    ld a, [hl]          ; Load Timer
-    
-    and a               ; Check if 0
-    jr z, .reset_timer_and_move
-    
-    dec a               ; Timer > 0, decrement
-    ld [hl], a
-    pop hl              ; Restore Ptr
-    ret                 ; SKIP MOVEMENT THIS FRAME!
-
-    .reset_timer_and_move:
-    ; Reset Timer from Gene
-    ; Gene Speed is at Offset 9. From Offset 17 (HL) to 9 is -8.
-    push hl
-    ld bc, OFF_ENEMY_GENE_SPEED - OFF_ENEMY_MOVE_TIMER ; -8
-    add hl, bc
-    ld a, [hl]          ; Load Gene Speed (Wait Frames)
-    pop hl
-    ld [hl], a          ; Reset Timer
-    
-    pop hl              ; Restore Start Ptr for Logic
-
-; --- New Calculation only every X Frames (Gene A) ------------------------------------------------
-
-    push hl             ; Save Enemy Pointer
-    
-    ; 1. Get Gene A (Now holds Mask directly)
-    ld bc, OFF_ENEMY_GENE_A
-    add hl, bc
-    ld a, [hl]          ; A = Mask
-    ld b, a             ; B = Mask
-    
-    ; 2. Check State & Mask
-    pop hl              ; Restore Enemy Pointer (Start)
-    push hl             ; Save again
-    
-    ld de, OFF_ENEMY_STATE
-    add hl, de
-    ld a, [hl]
-    
-    pop hl              ; Restore Enemy Pointer (Start)
-
-    and b               ; Check State & Mask
-    jp z, .calculate    ; If 0, calculate new path
-
-; --- Move based on the last direction ------------------------------------------------
-    .only_move:
-    ; HL = Enemy Pointer
-    push hl             ; Save Enemy Pointer
-    ld bc, OFF_ENEMY_LAST_MOVE
-    add hl, bc
-    ld a, [hl]
-    pop hl              ; Restore Enemy Pointer
-
-    cp DIR_RIGHT
-    jr z, .simple_right
-    cp DIR_LEFT
-    jr z, .simple_left
-    cp DIR_UP
-    jr z, .simple_up
-    cp DIR_DOWN
-    jr z, .simple_down
-    ret
-
-
-    ; --- UPDATED SIMPLE MOVES FOR ZIGZAG (Pixel logic) ---
-    ; NEW: Move 2 Pixels to compensate for non-diagonal movement efficiency
-    .simple_right:
-    ; HL = Enemy Y Low, we need X
-    inc hl
-    inc hl          ; Point to X
-    ld a, [hl]
-    add 2           ; Speed Boost: 2 Pixels
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    
-    ; Update Last Move
-    inc hl
-    inc hl
-    ld [hl], DIR_RIGHT
-    ret
-
-    .simple_left:
-    inc hl
-    inc hl
-    ld a, [hl]
-    sub 2           ; Speed Boost: 2 Pixels
-    ld [hli], a
-    ld a, [hl]
-    sbc 0
-    ld [hl], a
-    
-    ; Update Last Move
-    inc hl
-    inc hl
-    ld [hl], DIR_LEFT
-    ret
-
-    .simple_down:
-    ; Y is at HL
-    ld a, [hl]
-    add 2           ; Speed Boost: 2 Pixels
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-    
-    ; Update Last Move
-    ld bc, 5
-    add hl, bc
-    ld [hl], DIR_DOWN
-    ret
-
-    .simple_up:
-    ld a, [hl]
-    sub 2           ; Speed Boost: 2 Pixels
-    ld [hli], a
-    ld a, [hl]
-    sbc 0
-    ld [hl], a
-    
-    ; Update Last Move
-    inc hl
-    inc hl
-    inc hl
-    inc hl
-    ld [hl], DIR_UP
-    ret
-    
-
-; --- Calculation of new path ------------------------------------------------
-    .calculate:
-; --- Calc Signed Y Distance dy ---
-    ld a, [hli]
-    ld e, a             ; Enemy Y Low
-    ld a, [hli] 
-    ld d, a             ; Enemy Y High 
-    ; --> ; DE = EnemyY
-    
-    ; --- NEW: Use Buffered Target Y ---
-    push hl             ; Save current HL (Offset 2)
-    
-    ld bc, OFF_ENEMY_TARGET_Y - 2
-    add hl, bc          ; HL -> Target Y
-    
-    ld a, [hli]         ; Target Y Low
-    sub e
-    ld c, a             ; Store result Low in C (temp)
-    
-    ld a, [hl]          ; Target Y High
-    sbc d
-    ld b, a             ; Store result High in B (temp)
-    
-    pop hl              ; Restore HL (Offset 2)
-    
-    ld h, b
-    ld l, c             ; HL = signed dy
-    
-
-    push hl ; Save [Signed dy] on stack (mit Vorzeichen)
-    
-
-; --- Calc Absolute Y Distance abs(dy) ---
-    bit 7, h        ; Check if sign in HighByte is negativ(1) or positiv(0) (Bit 7 is the sign )
-    jr z, .dy_pos   ; if positiv then jump
-    
-    ld a, l         ; 2-Complement -> turn sign
-    cpl
-    add 1
-    ld l, a
-    ld a, h
-    cpl
-    ld h, a
-    inc hl
-
-    .dy_pos:
-    ld b, h
-    ld c, l
-    ; --> BC = abs(dy)
-    
-
-; --- Get Enemy Pointer again ---
-    ; HL Stack: [Signed dy]             Last push in ai_chaser_update
-    ;           [Ret ai_chaser_update]  Is pushed automatic when call ai_chaser_update
-    ;           [Enemy Ptr]             1# Enemy Ptr push in .loop (see above)
-    ;           [Counter]               1# Counter push in .loop
-
-    ; We need [Enemy Ptr] which is at SP+4
-    ld hl, sp+4 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ; --> HL = Enemy Pointer
-
-    inc hl
-    inc hl ; Point to EnemyX
-    
-
-; --- Calc Signed X-Distance dx (analog to Y)---
-    ld a, [hli] 
-    ld e, a
-    ld a, [hli]
-    ld d, a
-    
-    push bc             ; Save abs(dy)
-    
-    ; --- NEW: Use Buffered Target X ---
-    push hl             ; Save Offset 4
-    ld bc, OFF_ENEMY_TARGET_X - 4
-    add hl, bc          ; HL -> Target X
-    ld a, [hli]         ; Target X Low
-    sub e
-    ld c, a             ; Temp Low
-    ld a, [hl]          ; Target X High
-    sbc d
-    ld b, a             ; Temp High
-    pop hl              ; Restore Offset 4
-    ld h, b
-    ld l, c             ; HL = signed dx
-    
-    pop bc              ; Restore abs(dy)
-    
-    push hl
-    
-    bit 7, h
-    jr z, .dx_pos
-    ld a, l
-    cpl
-    add 1
-    ld l, a
-    ld a, h
-    cpl
-    ld h, a
-    inc hl
-    .dx_pos:
-    ld d, h
-    ld e, l
-    ; --> DE = abs(dx)
-
-
-; -----------------------
-; HL Stack: [Signed dx]
-;           [Signed dy]
-;           [Ret ai_chaser_update]
-;           [Enemy Ptr]
-;           [Counter]
-
-; BC = abs(dy)
-; DE = abs(dx)
-; -----------------------    
-
-
-; --- Compare abs(dx) vs abs(dy) -----------------------------------------------------------------------
-    
-    ; --- Check ZigZag (Change walking direction every x frames) ---
-    push bc             ; Save abs(dy)
-    ld hl, sp+8         ; Get Enemy Ptr (SP+6 + 2 for push bc)
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ld bc, OFF_ENEMY_STATE
-    add hl, bc
-    ld a, [hl]
-    pop bc              ; Restore abs(dy)
-
-    and 32              ; Check Bit 5 (Change preference every ~32 frames / 0.5s)
-    jr nz, .zigzag_compare
-
-    ; --- Normal Compare ---
-    ld a, d             
-    cp b
-    jp c, .dy_dominant  ; Which distance is longer dx or dy
-    jr nz, .dx_dominant
-
-    ld a, e             ; When High is same compare Low
-    cp c
-    jp c, .dy_dominant
-    jr .dx_dominant
-
-    ; --- ZigZag Compare (Inverted Preference) ---
-    .zigzag_compare:
-    ld a, d
-    cp b
-    jr c, .dx_dominant  ; If dx < dy, normally Y, but ZigZag -> X
-    jr nz, .dy_dominant ; If dx > dy, normally X, but ZigZag -> Y
-    
-    ld a, e
-    cp c
-    jr c, .dx_dominant
-    jr .dy_dominant
-    
-
-; --- Calc X Move --------------------------------------------------------------------------------------    
-    .dx_dominant:
-    APPLY_MOVE_X   ; Move 1 step in X direction
-
-    ; --- Check for Overflow (High Byte of dx) ---
-    ld a, d             ; Check High Byte of dx
-    or a
-    jp nz, .ai_ret      ; If dx > 255, skip error accum (slope is too shallow for 8-bit accum)
-    
-; --- Add Error Accumulator to Distance ---    
-    ; Error += abs(dy) (low byte C)
-    ; Get Error Accumulator byte from Enemy Ptr
-
-    ; HL Stack: [Signed dx]
-    ;           [Signed dy]
-    ;           [Ret ai_chaser_update]
-    ;           [Enemy Ptr]             <-- Enemy Ptr is at SP+6
-    ;           [Counter]
-    ; BC = abs(dy)
-    ; DE = abs(dx)
-    
-    .calc_error_x:
-    ld hl, sp+6 
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ld bc, OFF_ENEMY_ERROR
-    add hl, bc
-    ; --> HL = Error Ptr
-    
-    ld a, [hl]          ; Load current Error Accumulator
-    add c               ; Add distance Low abs(dy) to it
-    ld [hl], a          ; Save it
-    
-    ; If (Low abs(dy))+Error >= Low abs(dx) 
-    cp e
-    jp c, .ai_ret       ; Done! clean up stack (we made only 1 step in X Direction at the beginning of .dx_dominant)
-    
-    ; If (Low abs(dy))+Error < Low abs(dx)
-    sub e
-    ld [hl], a
-    APPLY_MOVE_Y   ; Do 1 additional step in Y Direction
-    jp .ai_ret          ; Done! clean up stack
-
-
-; --- Calc Y Move (Analog to X) ------------------------------------------------------------------------
-    .dy_dominant:
-    APPLY_MOVE_Y
-    
-    .calc_error_y:
-    ; --- Check for Overflow (High Byte of dy) ---
-    ld a, b             ; Check High Byte of dy
-    or a
-    jp nz, .ai_ret      ; If dy > 255, skip error accum
-
-    ld hl, sp+6
-    ld a, [hli]
-    ld h, [hl]
-    ld l, a
-    ld bc, OFF_ENEMY_ERROR
-    add hl, bc
-    
-    ld a, [hl]
-    add e
-    ld [hl], a
-    
-    cp c
-    jp c, .ai_ret
-    
-    sub c
-    ld [hl], a
-    APPLY_MOVE_X
-    jp .ai_ret
-
-
-; --- Cleanup Stack ------------------------------------------------------------------------------------    
-.ai_ret:
-    pop hl ; Signed dx
-    pop hl ; Signed dy
-    ret
-
-
-; --- Apply X Movement (SIMPLE PIXEL - FAST) ------------------------------------------------------    
-; apply_move_x: REMOVED (Replaced by MACRO)
-
-; --- Apply Y Movement (SIMPLE PIXEL - FAST) ------------------------------------------------------    
-; apply_move_y: REMOVED (Replaced by MACRO)
-
 
 init_enemy_sprites:
 ; ======================================================================================================    
@@ -2360,6 +1903,7 @@ draw_enemies:
     ld c, b             ; Save calculated Enemy Screen Y low (B) in C (Optimization: avoid stack)
 
 
+
 ;--- Enemy X-Draw Location -----------------------------------------------------------------------------
     ; Formula: ScreenX = (EnemyWorldX - CameraX) + HardwareOffsetScreenX(8)
 
@@ -2434,8 +1978,8 @@ draw_enemies:
 
     ld a, [de]          ; Load Tile ID
     
-    ; SAFETY: Ensure Tile ID is within valid range (0-2)
-    cp 3
+    ; SAFETY: Ensure Tile ID is within valid range
+    cp GENOME_FAMILY_COUNT
     jr c, .tile_ok
     xor a               ; Default to Tile 0 if invalid
     .tile_ok:
@@ -2457,7 +2001,7 @@ draw_enemies:
     
     ; Frame 2
     ld a, [wTemp]
-    add a, GENOME_COUNT
+    add a, GENOME_FAMILY_COUNT
     jr .write_tile
     
 .frame_1:
@@ -2576,6 +2120,17 @@ enemy_tile_3:
     dw `30333303 
     dw `30000003
 
+enemy_tile_4:
+    ; === Robot ===
+    dw `00033000  
+    dw `03333330
+    dw `32111123  
+    dw `32111123
+    dw `32222223
+    dw `03222230
+    dw `03000030  
+    dw `00000000
+
 enemy_tile_1_b:
     ; === Blob Frame 2 ===
     dw `00000000
@@ -2609,9 +2164,7 @@ enemy_tile_3_b:
     dw `03333330
     dw `03000030
 
-enemy_tile_end:
-
-enemy_tile_4:
+enemy_tile_4_b:
     ; === Robot ===
     dw `00033000  
     dw `03333330
@@ -2619,8 +2172,10 @@ enemy_tile_4:
     dw `32111123
     dw `32222223
     dw `03222230
-    dw `03000030  
-    dw `00000000
+    dw `00300300  
+    dw `00300300
+
+enemy_tile_end:
 
 
 ; ======================================================================================================

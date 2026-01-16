@@ -2,25 +2,38 @@ SECTION "GenomeCode", ROM0
 
 ; ======================================================================================================
 ; init_genomes
-; Initializes ALL genomes in the wGenomeData block with random values.
-;
-; Input: None
-; Output: None
+; Initializes ALL genomes in the wGenomeData block.
+; 1. Iterates through each Family.
+; 2. Generates a random "Leader" for the first slot of the family.
+; 3. Copies and mutates the Leader into the remaining slots of the family.
 ; ======================================================================================================
 init_genomes:
     ld de, wGenomeData       ; Start of Genome Data
-    ld b, GENOME_COUNT       ; Loop Counter
+    
+    ld a, GENOME_FAMILY_COUNT
+    ld [wTemp], a            ; Family Counter (Outer Loop)
+    
+    xor a
+    ld [wTemp2], a          ; Current Family Index (0, 1, 2...) starting at 0
 
-.genome_loop:
-    push bc                 ; Save Loop Counter
+    xor a
+    ld [wTemp3], a          ; Index Counter
 
-    ; --- Gene 0: AI Type ---
-    call Random4            ; Random 0-15
+.family_loop:
+    push de                  ; Save Current Family Start (Dest for Leader)
+    
+    ; --- 1. Generate Leader (Random) ---
+    ; We fill the genome at DE with random data
+    
+    ; --- Gene 0: Genome Index ---
+    ld a, [wTemp3]          ; Load current index
     ld [de], a
+    inc a
+    ld [wTemp3], a          ; Increment index for next Genome
     inc de                  ; DE -> Offset 1 (Speed)
 
     ; --- POINT DISTRIBUTION SYSTEM (Total 8 Points) ---
-    ; Speed (0-3), HP (0-3), Damage (0-7)
+    ; Speed(0-3), HP(0-3), Damage(0-7)
     
     ; 1. Speed Points (0-3)
     call Random4
@@ -79,15 +92,8 @@ init_genomes:
     inc de                  ; DE -> Offset 7 (Tile ID)
 
     ; --- Gene 7: Tile ID ---
-    ; We assign a unique Tile ID to each Genome based on its index.
-    ; Loop counter B goes 3 -> 2 -> 1.
-    ; We want IDs 0, 1, 2.
-    
-    pop bc                  ; Restore Loop Counter
-
-    ld a, GENOME_COUNT
-    sub b                   ; A = 3 - B (0, 1, 2)
-    ; No shift needed for contiguous 8x8 tiles
+    ; Tile ID = Current Family Index
+    ld a, [wTemp2]
     ld [de], a
     inc de                  ; DE -> Offset 8 (Fitness Count)
 
@@ -98,127 +104,228 @@ init_genomes:
     ld [de], a              ; Sum Low
     inc de
     ld [de], a              ; Sum High
-    inc de                  ; DE -> Next Genome Start
+    inc de                  ; DE -> Offset 11 (Next Genome Start / Start of Member 2)
 
-    dec b
-    jp nz, .genome_loop
+    ; --- Leader Done. Pointer DE is now at Member 2 ---
     
-    ret
-
-; ======================================================================================================
-; evaluate_generation
-; Finds the genome with the highest fitness and moves it to the first slot.
-; The rest of the genomes are effectively discarded (ignored).
-; ======================================================================================================
-evaluate_generation:
-    ; Initialize
-    ld de, wGenomeData       ; DE = Current Genome Pointer
-    ld hl, wGenomeData       ; HL = Best Genome Pointer
-    ld bc, 0                 ; BC = Best Fitness (B=High, C=Low)
+    pop hl                  ; Restore Family Start (Pointer to Member 1 / Leader)
     
-    ld a, GENOME_COUNT
-    ld [wTemp], a            ; Loop Counter
-
-.loop:
-    ; --- Read Fitness of Current Genome (DE) ---
-    push hl                  ; Save Best Genome Pointer
-    push bc                  ; Save Best Fitness
-    
-    push de                  ; Save Current Genome Pointer
-    ld hl, OFF_GENOME_FITNESS_SUM
-    add hl, de
-    ld a, [hli]              ; A = Low Byte
-    ld b, [hl]               ; B = High Byte
-    ld c, a                  ; C = Low Byte
-    pop de                   ; Restore Current Genome Pointer
-    
-    ; Now BC = Current Fitness
-    
-    ; --- Compare with Best Fitness ---
-    ; Stack Top: Best Fitness (Old)
-    ; Stack+2: Best Genome Pointer (Old)
-    
-    pop hl                   ; HL = Best Fitness (Old)
-    
-    ; Compare BC (Current) with HL (Best)
-    ; Compare High Bytes
-    ld a, b
-    cp h
-    jr c, .not_better        ; Current < Best
-    jr nz, .is_better        ; Current > Best
-    
-    ; Compare Low Bytes
-    ld a, c
-    cp l
-    jr c, .not_better        ; Current < Best
-    jr z, .not_better        ; Equal
-    
-.is_better:
-    ; Current (BC) is the new Best Fitness
-    ; DE is the new Best Genome Pointer
-    
-    pop hl                   ; Remove Old Best Genome Pointer from stack
-    
-    ; Update Best Genome Pointer to DE
-    ld h, d
-    ld l, e
-    
-    ; BC is already updated to new fitness
-    jr .next_genome
-
-.not_better:
-    ; Restore Best Fitness from HL to BC
-    ld b, h
-    ld c, l
-    
-    ; Restore Best Genome Pointer from stack
-    pop hl
-    
-.next_genome:
-    ; Advance DE to next genome
-    push hl                  ; Save Best Genome Pointer (HL)
-    ld hl, GENOME_STRUCT_SIZE
-    add hl, de
-    ld d, h
-    ld e, l
-    pop hl                   ; Restore Best Genome Pointer
-    
-    ; Decrement Loop Counter
-    ld a, [wTemp]
+    ; --- 2. Generate Mutants ---
+    ld a, GENOME_MEMBER_COUNT
     dec a
-    ld [wTemp], a
-    jr nz, .loop
+    jr z, .next_family      ; Skip if only 1 member (Leader is enough)
     
-    ; --- End of Loop ---
-    ; HL = Pointer to the Best Genome
-    ; wGenomeData = Pointer to the First Genome
+    ld b, a                 ; Inner Loop Counter (Mutants to create)
     
-    ; Check if Best Genome is already at the start
-    ld de, wGenomeData
-    ld a, h
-    cp d
-    jr nz, .copy_best
-    ld a, l
-    cp e
-    jr z, .reset_fitness     ; If HL == wGenomeData, skip copy but reset fitness
+.mutant_loop:
+    push bc                 ; Save Inner Counter
+    push de                 ; Save Destination (Mutant Start)
+    push hl                 ; Save Source (Leader Start)
     
-.copy_best:
-    ; Copy GENOME_STRUCT_SIZE bytes from HL (Best) to DE (Start)
-    ld b, GENOME_STRUCT_SIZE
-.copy_loop:
+    ; --- Inline Copy Leader(HL) to Mutant(DE) ---
+    ; Note: HL and DE will advance during copy, so we must restore them for mutation logic
+    ld c, GENOME_STRUCT_SIZE
+.copy_leader:
     ld a, [hli]
     ld [de], a
     inc de
-    dec b
-    jr nz, .copy_loop
+    dec c
+    jr nz, .copy_leader
+    
+    ; Restore Pointers for Mutation Logic
+    pop hl                  ; Restore Leader Start. Stack: [BC] [DE]
+    pop de                  ; Restore Mutant Start. Stack: [BC]
 
-.reset_fitness:
-    ; Reset Fitness of the Best Genome (now at wGenomeData)
-    ld hl, wGenomeData + OFF_GENOME_FITNESS_COUNT
+    ; --- Set Correct Genome Index for Mutant ---
+    ld a, [wTemp3]          ; Load current index
+    ld [de], a              ; Overwrite Offset 0 (Index)
+    inc a 
+    ld [wTemp3], a          ; Increment index for next Genome
+    
+    ; Save Pointers again because Mutation/Advances need them protected/restored
+    push de                 ; Save Mutant Start
+    push hl                 ; Save Leader Start (Just to keep stack aligned with logic flow, though we don't strictly need HL for mutation)
+    
+    ; --- Mutate Mutant (at DE) ---
+    call _apply_mutation_to_de
+    
+    ; --- Reset Fitness of Mutant ---
+    ; (Mutation might preserve fitness or leave garbage)
+    ld hl, OFF_GENOME_FITNESS_COUNT
+    add hl, de
     xor a
     ld [hli], a             ; Count = 0
     ld [hli], a             ; Sum Low = 0
     ld [hl], a              ; Sum High = 0
+    
+    pop hl                  ; Restore Leader Start
+    pop de                  ; Restore Mutant Start
+    pop bc                  ; Restore Inner Counter
+    
+    ; --- Advance DE to next member ---
+    ; DE = DE + GENOME_STRUCT_SIZE
+    push hl                 ; Save HL (Leader) because we use HL for math
+    ld hl, GENOME_STRUCT_SIZE
+    add hl, de
+    ld d, h
+    ld e, l
+    pop hl                  ; Restore HL (Leader)
+    
+    dec b
+    jp nz, .mutant_loop
+    
+.next_family:
+    ; Loop Control
+    ld a, [wTemp2]
+    inc a
+    ld [wTemp2], a         ; Increment Family Index
+    
+    ld a, [wTemp]
+    dec a
+    ld [wTemp], a
+    jp z, .done
+
+    ; DE is already pointing to start of next family 
+    ; (because it advanced after last member)
+    jp .family_loop
+
+.done:
+    ret
+
+; ======================================================================================================
+; evaluate_generation
+; Finds the genome with the highest fitness inside a family and moves it to the first slot of the family.
+; The rest of the genomes are effectively discarded (ignored).
+; ======================================================================================================
+evaluate_generation:
+    ld de, wGenomeData       ; DE = Start of current family
+
+    ld a, GENOME_FAMILY_COUNT
+    ld [wTemp], a            ; Outer Loop Counter (Families)
+
+.family_loop:
+    push de                  ; Save FAMILY START (for final copy destination & reset)
+    
+    ; --- Init Best with First Member of Family ---
+    ld h, d
+    ld l, e                  ; HL = Best Genome Pointer
+    
+    ; Load Fitness of first member into BC for comparison
+    push de
+    push hl
+    ld bc, OFF_GENOME_FITNESS_SUM
+    add hl, bc
+    ld a, [hli]              ; Low
+    ld b, [hl]               ; High
+    ld c, a                  ; BC = Best Fitness (High=B, Low=C)
+    pop hl
+    pop de                   ; Restore Current pointer (to start of family)
+    
+    ; --- Inner Loop Setup ---
+    ld a, GENOME_MEMBER_COUNT
+    ld [wTemp2], a            ; Save Inner Loop Counter to wTemp2
+
+.member_loop:
+    ; DE = Current Member Pointer, HL = Best Member Pointer, BC = Best Fitness
+    
+    ; 1. Get Fitness of Current Member (DE)
+    push bc                  ; Save Best Fitness
+    push hl                  ; Save Best Ptr
+    
+    ld hl, OFF_GENOME_FITNESS_SUM
+    add hl, de
+    ld a, [hli]              ; Fitness Low
+    ld b, [hl]               ; Fitness High
+    ld c, a                  ; BC = Current Fitness
+    
+    ; 2. Compare Current(BC) vs Best(Stack)
+    ld hl, sp+2              ; Point to Saved Best Fitness
+    ld a, [hli]              ; A = Best Low
+    ld h, [hl]               ; H = Best High
+    ld l, a                  ; L = Best Low -> HL = Best Fitness
+    
+    ; Compare BC (Current) with HL (Best)
+    ld a, b
+    cp h
+    jr c, .not_better        ; Current < Best
+    jr nz, .is_better        ; Current > Best
+    ld a, c
+    cp l
+    jr c, .not_better
+    jr z, .not_better        ; Equal
+    
+.is_better:
+    ; Current is better!
+    pop hl                   ; Discard Old Best Ptr
+    pop af                   ; Discard Old Best Fit
+    ld h, d
+    ld l, e                  ; New Best Ptr = DE
+    jr .next_member
+
+.not_better:
+    pop hl                   ; Restore Best Ptr
+    pop bc                   ; Restore Best Fit
+    
+.next_member:
+    ; Advance Current Ptr (DE)
+    push hl
+    push bc
+    ld hl, GENOME_STRUCT_SIZE
+    add hl, de
+    ld d, h
+    ld e, l
+    pop bc
+    pop hl
+    
+    ; Loop Control
+    ld a, [wTemp2]      ; Inner Counter
+    dec a
+    ld [wTemp2], a
+    jr nz, .member_loop
+    
+    ; --- Found Best in Family (HL) ---
+    pop de      ; DE = Family Start (Dest)
+    push de     ; Save Family Start AGAIN (for reset and next loop)
+
+    ; Check if Best (HL) is already at Family Start (DE)
+    ld a, h
+    cp d
+    jr nz, .do_copy_best
+    ld a, l
+    cp e
+    jr z, .reset_family_fitness
+    
+.do_copy_best:
+    push de ; Save Dest (for reset)
+    ld b, GENOME_STRUCT_SIZE
+.copy_loop_manual:
+    ld a, [hli]
+    ld [de], a
+    inc de
+    dec b
+    jr nz, .copy_loop_manual
+    pop de ; Restore Dest (Family Start)
+
+.reset_family_fitness:
+    ; Reset Fitness of the First Slot (Family Start)
+    ld hl, OFF_GENOME_FITNESS_COUNT
+    add hl, de
+    xor a
+    ld [hli], a             ; Count = 0
+    ld [hli], a             ; Sum Low = 0
+    ld [hl], a              ; Sum High = 0
+
+    ; Advance to Next Family
+    pop de                  ; DE = Current Family Start
+    ld hl, GENOME_MEMBER_COUNT * GENOME_STRUCT_SIZE
+    add hl, de
+    ld d, h
+    ld e, l                 ; DE = Next Family Start
+    
+    ld a, [wTemp]
+    dec a
+    ld [wTemp], a
+    jp nz, .family_loop
     
     ret
 
@@ -227,50 +334,124 @@ evaluate_generation:
 ; Takes the best genome (at wGenomeData) and creates mutated copies
 ; in the remaining slots.
 ; ======================================================================================================
+; ======================================================================================================
+; mutate_genome
+; Mutates the N-1 members of each family, basing them on the 1st member (Leader).
+; ======================================================================================================
 mutate_genome:
-    ld a, GENOME_COUNT
-    dec a
-    ret z                   ; If only 1 genome, nothing to do
+    ld hl, wGenomeData       ; HL = Source (Leader of Family 0)
     
-    ld b, a                 ; Loop Counter (GENOME_COUNT - 1)
-    ld de, wGenomeData + GENOME_STRUCT_SIZE ; Destination (2nd Genome)
-
-    ; --- Setup Tile ID Logic ---
-    ; Store Winner's Tile ID in wTemp
-    ld a, [wGenomeData + OFF_GENOME_GENE_TILE]
-    ld [wTemp], a
+    ld a, GENOME_FAMILY_COUNT
+    ld [wTemp], a            ; Outer Loop Counter
     
-    ; Initialize Candidate Tile ID in C
-    ld c, 0
+    xor a
+    ld [wTemp3], a          ; Reset Global Index Counter
 
-.mutate_loop:
-    push bc                 ; Save Loop Counter (B) and Candidate ID (C)
-    push de                 ; Save Destination Pointer
-
-    ; --- 1. Copy Best Genome to Current Slot ---
-    ld hl, wGenomeData      ; Source (Best Genome)
-    ld b, GENOME_STRUCT_SIZE
+.family_loop:
+    ; --- Normalize Leader Index ---
+    ; Ensure Leader has correct sequential index (0, 4, 8, 12)
+    ld a, [wTemp3]
+    ld [hl], a              ; Set Index at Offset 0
+    inc a
+    ld [wTemp3], a          ; Increment for next slot
     
+    push hl                  ; Save Family Leader (Source)
+    
+    ld a, GENOME_MEMBER_COUNT
+    dec a 
+    jp z, .next_family       ; If members=1, no mutants needed
+    
+    ld [wTemp2], a                  ; Inner Loop Counter (Mutants to create)
+    
+    ; Setup DE to point to First Mutant (HL + StructSize)
+    ld de, GENOME_STRUCT_SIZE
+    add hl, de
+    ld d, h
+    ld e, l
+    
+    pop hl                   ; Restore Leader
+    push hl                  ; Save Source (Leader)
+    
+    ; HL = Leader (Source)
+    ; DE = Mutant (Dest)
+    
+.mutant_loop:
+    push de                  ; Save Mutant Ptr
+    push hl                  ; Save Leader Ptr
+
+    ; --- 1. Copy Leader (HL) to Mutant (DE) ---
+    ld c, GENOME_STRUCT_SIZE
 .copy_loop:
     ld a, [hli]
     ld [de], a
     inc de
-    dec b
+    dec c
     jr nz, .copy_loop
     
-    pop de                  ; Restore Start of Current Genome
-    push de                 ; Save it again for next iteration logic
+    ; --- 2. Apply Mutation ---
+    pop hl ; Leader
+    pop de ; Mutant (Start)
     
-    ; --- 2. Mutate ---
-    call Random8
+    push hl 
+    push de 
     
-    ; 1/8 Chance for AI Type Mutation
-    push af
-    and 7
-    jr z, .mutate_ai_type
-    pop af
+    call _apply_mutation_to_de
+    
+    ; --- Fix Mutant Index ---
+    ; Mutation copied Leader's index. We must overwrite it with correct unique index.
+    ld a, [wTemp3]
+    ld [de], a              ; Set Index at Offset 0
+    inc a
+    ld [wTemp3], a          ; Increment for next slot
 
-    bit 7, a
+    ; --- 3. Reset Fitness ---
+    ; DE points to Mutant (Start)
+    ld hl, OFF_GENOME_FITNESS_COUNT
+    add hl, de
+    xor a
+    ld [hli], a
+    ld [hli], a
+    ld [hl], a
+    
+    pop de ; Mutant
+    pop hl ; Leader
+    
+    ; Advance DE to next member slot
+    push hl
+    ld hl, GENOME_STRUCT_SIZE
+    add hl, de
+    ld d, h
+    ld e, l
+    pop hl
+    
+    ld a, [wTemp2]
+    dec a               ; Decrease Inner Counter
+    ld [wTemp2], a
+    jp nz, .mutant_loop
+    
+.next_family:
+    pop hl                  ; Restore Current Family Start
+    
+    ; Advance HL to Next Family
+    ld de, GENOME_MEMBER_COUNT * GENOME_STRUCT_SIZE
+    add hl, de
+    ; HL = Next Family Start
+    
+    ld a, [wTemp]
+    dec a
+    ld [wTemp], a
+    jp nz, .family_loop
+    
+    ret
+
+
+; ----------------------------------------------------------------------
+; Helper: Mutates the genome at DE
+; ----------------------------------------------------------------------
+_apply_mutation_to_de:
+    call Random8
+
+    bit 7, a        ; 50% chance to mutate stats vs params
     jr nz, .mutate_params
     
 .mutate_stats:
@@ -286,11 +467,12 @@ mutate_genome:
     and 3
     cp 3
     jr z, .mutate_stats     ; Retry
-    ld c, a                 ; C = Stat to DEC index
     
     cp b
     jr z, .mutate_stats     ; Retry if same
     
+    ld c, a                 ; Store Stat to DEC index in C
+
     ; --- Apply INC ---
     push de                 ; Save Genome Start
     
@@ -339,7 +521,7 @@ mutate_genome:
     ld [hl], a
     
     pop de                  ; Restore Genome Start
-    jr .mutation_done
+    ret
 
 .stat_mutation_fail:
     pop de                  ; Restore Genome Start
@@ -361,21 +543,6 @@ mutate_genome:
     
     pop de
     jr .mutate_stats        ; Retry
-
-.mutate_ai_type:
-    pop af                  ; Clean stack
-.mutate_ai_type_loop:
-    call Random4            ; Get random 0-15
-    ld b, a
-    
-    ld hl, OFF_GENOME_GENE_TYPE
-    add hl, de
-    ld a, [hl]
-    cp b
-    jr z, .mutate_ai_type_loop ; Ensure change
-    
-    ld [hl], b
-    jr .mutation_done
 
 .mutate_params:
     ; Mutate A, B, or C
@@ -404,47 +571,8 @@ mutate_genome:
     
 .force_inc:
     inc [hl]
-    jr .mutation_done
+    ret
 
 .force_dec:
     dec [hl]
-    
-.mutation_done:
-    ; --- 3. Reset Fitness ---
-    ld hl, OFF_GENOME_FITNESS_COUNT
-    add hl, de
-    xor a
-    ld [hli], a             ; Count
-    ld [hli], a             ; Sum Low
-    ld [hl], a              ; Sum High
-    
-    ; --- 4. Assign Unique Tile ID ---
-    pop de                  ; Restore Start
-    pop bc                  ; Restore Loop Counter (B) and Candidate ID (C)
-    
-    ; Find next valid Tile ID (Skip Winner's ID)
-    ld a, [wTemp]           ; Winner ID
-    cp c
-    jr nz, .id_ok
-    inc c                   ; Skip Winner ID
-.id_ok:
-    ld a, c
-    inc c                   ; Prepare for next mutant
-    
-    ; Store Tile ID
-    push hl
-    ld hl, OFF_GENOME_GENE_TILE
-    add hl, de
-    ld [hl], a
-    pop hl
-    
-    ; Advance DE to next genome
-    ld hl, GENOME_STRUCT_SIZE
-    add hl, de
-    ld d, h
-    ld e, l
-    
-    dec b
-    jp nz, .mutate_loop
-    
     ret

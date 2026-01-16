@@ -23,14 +23,12 @@ init_player_sprite:
 
 
 update_player:
+; ======================================================================================================
     ; This function updates the 16-bit WORLD coordinates based on input
 
-    ; ==============================================================================
-    ; 1. DIRECTION CALCULATION (Visuals)
+    ; --- 1. DIRECTION CALCULATION (Visuals) -----------------------------------------------------------
     ; Determines wPlayerDir (0-7) and wPlayerFacing (Flip) for sprites
     ; We do this EVERY frame for responsive turning, even if movement is delayed.
-    ; ==============================================================================
-    
     ld a, [wCurKeys]
     and PADF_LEFT | PADF_RIGHT | PADF_UP | PADF_DOWN
     jp z, .anim_logic   ; If no movement keys, skip logic
@@ -49,7 +47,7 @@ update_player:
     ld a, DIR_UP
     jr .save_dir
 
-    .dir_up_right:
+.dir_up_right:
     ld a, DIR_RIGHT_UP
     jr .save_dir
     .dir_up_left:
@@ -57,7 +55,7 @@ update_player:
     jr .save_dir
 
     ; --- DOWN Check ---
-    .check_down_dir:
+.check_down_dir:
     bit PADB_DOWN, b
     jr z, .check_horizontal_dir
     
@@ -68,25 +66,26 @@ update_player:
     ld a, DIR_DOWN
     jr .save_dir
 
-    .dir_down_right:
+.dir_down_right:
     ld a, DIR_RIGHT_DOWN
     jr .save_dir
-    .dir_down_left:
+
+.dir_down_left:
     ld a, DIR_LEFT_DOWN
     jr .save_dir
 
     ; --- HORIZONTAL Check ---
-    .check_horizontal_dir:
+.check_horizontal_dir:
     bit PADB_LEFT, b
     jr nz, .dir_left
     ; Must be Right
     ld a, DIR_RIGHT
     jr .save_dir
 
-    .dir_left:
+.dir_left:
     ld a, DIR_LEFT
     
-    .save_dir:
+.save_dir:
     ld [wPlayerDir], a
     
     ; Update wPlayerFacing (Standard Flip)
@@ -102,23 +101,21 @@ update_player:
     ld [wPlayerFacing], a
     jr .check_move_timer
 
-    .set_flip:
+.set_flip:
     ld a, OAMF_XFLIP
     ld [wPlayerFacing], a
 
 
-    ; ==============================================================================
-    ; 2. SPEED THROTTLE CHECK (New: Frame Skip Logic)
+    ; --- 2. SPEED THROTTLE CHECK (New: Frame Skip Logic) ----------------------------------------------
     ; Only move if Timer == 0
-    ; ==============================================================================
-    .check_move_timer:
+.check_move_timer:
     ld hl, wPlayerMoveTimer
     ld a, [hl]
     and a               ; Check if 0
     jr nz, .wait_frame  ; If Timer > 0: Wait
 
     
-    ; --- NEW: DIAGONAL CORRECTION ---
+    ; --- DIAGONAL CORRECTION ---
     ; Ceck if moving diagonal (Values 1, 3, 5, 7 are odd)
     ld a, [wPlayerDir]
     and 1                ; Check Bit 0 (0=even/orthogonal, 1=odd/diagonal)
@@ -137,87 +134,107 @@ update_player:
     ld [wPlayerDiagCounter], a  ; Reset Counter
     jr .anim_logic              ; Jump Physics, but let Animation move on
 
-    .wait_frame:
+.wait_frame:
     dec [hl]            ; Decrement timer
     jr .anim_logic      
 
-    .do_move_logic:
+.do_move_logic:
     ; Reset Timer for next wait cycle
-    ld a, PLAYER_MOVE_DELAY
+    ; OLD: ld a, PLAYER_MOVE_DELAY
+    
+    ; Use Variable
+    ld a, [wPlayerMoveDelay] 
     ld [hl], a
 
 
-    ; ==============================================================================
-    ; 3. MOVEMENT LOGIC (Coordinates)
-    ; Updates wPlayerY and wPlayerX using simple Integer Math (Fast)
-    ; ==============================================================================
+    ; --- 3. MOVEMENT LOGIC (Coordinates) --------------------------------------------------------------
+    ; Updates wPlayerY and wPlayerX using Dynamic Step Size (Boost)
     ld a, [wCurKeys]
     ld b, a
+    
+    ; --- STEP SIZE CALCULATION ---
+    ld c, 1                 ; Default: 1 Pixel (Base Speed)
+
+    ld a, [wPlayerBoostThreshold]
+    and a                   ; Is Boost activated (> 0)?
+    jr z, .apply_move       ; If 0, stay at Step 1
+
+    ; Increment Timer
+    ld hl, wPlayerBoostTimer
+    inc [hl]
+    
+    ; Check if Timer >= Threshold
+    ld a, [hl]
+    push hl                 ; Save pointer (wPlayerBoostTimer)
+    ld hl, wPlayerBoostThreshold
+    cp [hl]                 ; Compare Timer with Threshold
+    pop hl                  ; Restore pointer
+    jr c, .apply_move       ; If Timer < Threshold, move normally
+
+    ; TRIGGER BOOST!
+    ld c, 2                 ; Set step size to 2 for this frame
+    xor a
+    ld [hl], a              ; Reset Timer
+
+.apply_move:
+    ; From here on, C is either 1 or 2.
 
     ; --- UP ---
     bit PADB_UP, b
     jr z, .move_down
     
-    ; Subtraction 16-bit: PlayerY - 1
     ld hl, wPlayerY
     ld a, [hl]
-    sub 1           ; Low Byte - 1
-    ld [hli], a     ; Save & Inc HL to High Byte
-    ld a, [hl]
-    sbc 0           ; High Byte - Carry
-    ld [hl], a
-
-
-    ; --- DOWN ---
-    .move_down:
-    bit PADB_DOWN, b
-    jr z, .move_left
-    
-    ; Addition 16-bit: PlayerY + 1
-    ld hl, wPlayerY
-    ld a, [hl]
-    add 1
-    ld [hli], a
-    ld a, [hl]
-    adc 0
-    ld [hl], a
-
-
-    ; --- LEFT ---
-    .move_left:
-    bit PADB_LEFT, b
-    jr z, .move_right
-
-    ; Subtraction 16-bit: PlayerX - 1
-    ld hl, wPlayerX
-    ld a, [hl]
-    sub 1
+    sub c           ; Low Byte - C
     ld [hli], a
     ld a, [hl]
     sbc 0
     ld [hl], a
 
+    ; --- DOWN ---
+.move_down:
+    bit PADB_DOWN, b
+    jr z, .move_left
+    
+    ld hl, wPlayerY
+    ld a, [hl]
+    add c           ; Low Byte + C
+    ld [hli], a
+    ld a, [hl]
+    adc 0
+    ld [hl], a
+
+    ; --- LEFT ---
+.move_left:
+    bit PADB_LEFT, b
+    jr z, .move_right
+
+    ld hl, wPlayerX
+    ld a, [hl]
+    sub c           ; Low Byte - C
+    ld [hli], a
+    ld a, [hl]
+    sbc 0
+    ld [hl], a
 
     ; --- RIGHT ---
-    .move_right:
+.move_right:
     bit PADB_RIGHT, b
     jr z, .anim_logic
 
-    ; Addition 16-bit: PlayerX + 1
     ld hl, wPlayerX
     ld a, [hl]
-    add 1
+    add c           ; Low Byte + C
     ld [hli], a
     ld a, [hl]
     adc 0
     ld [hl], a
 
 
-    ; ==============================================================================
-    ; 3. ANIMATION LOGIC
+
+    ; --- 3. ANIMATION LOGIC ---------------------------------------------------------------------------
     ; Toggles walking frames
-    ; ==============================================================================
-    .anim_logic:
+.anim_logic:
     ; Check if any movement key is pressed
     ld a, [wCurKeys]
     and PADF_LEFT | PADF_RIGHT | PADF_UP | PADF_DOWN
@@ -238,7 +255,7 @@ update_player:
     ld [wPlayerAnimFrame], a
     jr .end_update
 
-    .reset_anim:
+.reset_anim:
     xor a
     ld [wPlayerAnimFrame], a    ; Always Frame 0 when standing
     ld a, 1
@@ -250,6 +267,7 @@ update_player:
 
 
 draw_player:
+; ======================================================================================================
     ; --- Blink Check (Invincibility) ---
     ld a, [wPlayerInvTimer]
     and %00000100           ; Check Bit 2 for blink frequency
@@ -289,7 +307,7 @@ draw_player:
 
 ; Checks collision between Player and ALL enemies
 check_player_collision:
-; ==============================================================================
+; ======================================================================================================
     ; 1. Check Invincibility
     ld a, [wPlayerInvTimer]
     and a
@@ -318,10 +336,9 @@ check_player_collision:
     pop hl
     push hl
 
-    ; ==========================================================
-    ; BOX COLLISION CHECK
+
+    ; --- BOX COLLISION CHECK --------------------------------------------------------------------------
     ; We use simple 8-Bit distance (sufficient for hitbox)
-    ; ==========================================================
 
     ; --- Y Check ---
     ; HL points to Y Low
@@ -337,6 +354,7 @@ check_player_collision:
     jr z, .y_pos
     cpl                     ; Invert
     inc a                   ; +1 (Two's complement)
+
 .y_pos:
     cp PLAYER_HITBOX_SIZE   ; Is distance < Hitbox?
     jr nc, .next_enemy      ; If >= Hitbox, no hit -> continue
@@ -353,14 +371,13 @@ check_player_collision:
     jr z, .x_pos
     cpl
     inc a
+
 .x_pos:
     cp PLAYER_HITBOX_SIZE
     jr nc, .next_enemy
 
-    ; ==========================================================
-    ; HIT!
-    ; ==========================================================
-    
+
+    ; --- HIT! -----------------------------------------------------------------------------------------
     ; We collided. Pointer HL is somewhere at X High.
     ; We need the pointer to the "Damage Gene" of this enemy.
     ; Retrieve pointer from stack (Enemy Start)
@@ -393,6 +410,7 @@ check_player_collision:
     sub e                   ; HP - Damage
     jr nc, .hp_ok           ; No Underflow?
     xor a                   ; If HP < 0, set to 0
+
 .hp_ok:
     ld [wPlayerHP], a
     
@@ -420,7 +438,7 @@ check_player_collision:
     jp nz, .loop
     ret
 
-; --- GAME OVER LOGIC ---
+    ; --- GAME OVER LOGIC ---
 .game_over:
     ; 1. Clean up Stack (Since we come from loops)
     ; We are deeply nested: loop -> check_player_collision -> .game_over
@@ -432,6 +450,7 @@ check_player_collision:
     ld hl, _OAMRAM
     ld b, 160           ; 40 Sprites * 4 Bytes = 160 Bytes
     xor a               ; A = 0
+
 .clear_oam_loop:
     ld [hli], a         ; Write 0 and increment HL
     dec b
@@ -459,30 +478,3 @@ check_player_collision:
     pop hl  ; Discard return address to update_gameplay_state
 
     ret     ; Now jumps directly back to main.asm -> main_loop
-
-
-
-player_tile_start:
-
-    player_mage_frame1:
-    dw `00033000 
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03222230 
-    dw `03300330 
-    
-    
-    player_mage_frame2:
-    dw `00333300 
-    dw `03333330 
-    dw `00311300 
-    dw `03111130 
-    dw `03222230 
-    dw `03211230 
-    dw `03322330 
-    dw `00333300 
-    
-player_tile_end:

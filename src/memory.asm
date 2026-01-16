@@ -1,3 +1,4 @@
+
 ; --- DISCLAIMER ---
 
 ; ds 1 = reserve 1 byte 
@@ -23,6 +24,7 @@ SECTION "ShadowOAM", WRAM0[_OAMRAM]
 SECTION "GameVariables", WRAM0
 wTemp:          ds 1    ; Temporary byte
 wTemp2:         ds 1    ; Temporary byte 2
+wTemp3:         ds 1    ; Temporary byte 3
 wFrameCounter:  ds 1    ; Global frame counter
 wRandomSeed:    ds 1    ; RNG Seed
 wKillCount:     ds 1    ; Counter for killed enemies
@@ -30,8 +32,14 @@ wKillCount:     ds 1    ; Counter for killed enemies
 wGameState:     ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
 wPlayerDiagCounter: ds 1 ; Counter for player diagonal movespeed
 
+wLevelUpTimer:  ds 1     ; Timer to delay the level up screen
+
+wUpgradeOptionLeft:  ds 1    ; ID of left option
+wUpgradeOptionRight: ds 1    ; ID of right option
+wUpgradeCursor:      ds 1    ; 0 = Left, 1 = Right
 
 
+; ======================================================================================================
 SECTION "Input Variables", WRAM0
 wCurKeys: ds 1    ; Keys currently held down        
 wNewKeys: ds 1    ; Keys pressed THIS frame (not held)
@@ -47,7 +55,6 @@ wGenomeData: ds GENOME_COUNT * GENOME_STRUCT_SIZE
 ; ======================================================================================================
 SECTION "Enemies", WRAM0[ENEMY_BASE]            ; Reserve memory block for all enemies
 wEnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
-
 
 
 ; Player data
@@ -67,11 +74,24 @@ wPlayerHP:       ds 1      ; Health
 wPlayerMaxHP:    ds 1      ; Max HP
 wPlayerInvTimer: ds 1      ; If > 0, player has iFrame(invincibility)
 
+; --- XP System ---
+wPlayerXP:       ds 2      ; 16-bit Current XP (Low, High)
+wPlayerXPGoal:   ds 2      ; 16-bit XP needed for next level (Low, High)
+wPlayerLevel:    ds 1      ; Current Level (Starts at 1)
 
+wPlayerDamage:    ds 1      ; Player Damage Stat (variable)
+wPlayerMoveDelay: ds 1      ; Player Move Delay (0=Fast, higher=Slow)
+wPlayerBoostThreshold: ds 1      ; NEW: At which frame interval to boost? (0 = Disabled)
+wPlayerBoostTimer:     ds 1      ; NEW: Counter for the boost interval
+
+
+; ======================================================================================================
 SECTION "Camera", WRAM0[PLAYER_BASE + 20]
 wCameraY: ds 2 ; 16-bit camera position (Top-Left corner of screen in World)
 wCameraX: ds 2
 
+
+; ======================================================================================================    
 SECTION "Animation", WRAM0  ; Assembler places this automatically after Camera
 wPlayerAnimTimer: ds 1  ; countdown to next frame
 wPlayerAnimFrame: ds 1  ; 0=Frame 1,  1=Frame 2
@@ -79,10 +99,10 @@ wPlayerFacing:    ds 1  ; Saves 0 (right) or $20 (left/X-Flip)
 wTitleTimer:      ds 1  ; Timer for flashing prompt in title screen
 
 
+; ======================================================================================================
 SECTION "Weapon", WRAM0
 wWeaponCooldown:    ds 1      ; Timer until next attack possible
 wWeaponActive:      ds 1      ; 0 = Idle, 1 = Attacking
-wWeaponSpread:      ds 1      ; How many direction the weapon hits
 
 ; Swing Logic
 wWeaponTimer:       ds 1      ; Timer for the current animation step
@@ -92,3 +112,7 @@ wWeaponRenderDir:   ds 1      ; The CALCULATED direction (0-7) to draw the sword
   
 wWeaponWidth:       ds 1      ; 0 = Normal, 1 = +Half, 2 = +Full, etc.
 wWeaponSpriteCount: ds 1      ; Number of active weapon sprites (for collision optimization)
+
+; --- Upgradeable Stats ---
+wPlayerAttackCooldown: ds 1   ; Current Cooldown (Starts at WEAPON_COOLDOWN)
+wPlayerAttackRange:    ds 1   ; Current Max Dist (Starts at WEAPON_WAVE_MAX_DIST)

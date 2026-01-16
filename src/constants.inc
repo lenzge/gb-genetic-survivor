@@ -1,11 +1,13 @@
 ; Genome data constants
 ; ======================================================================================================
 DEF GENOME_BASE             EQU $C100        ; Reserve memory block for all genomes
-DEF GENOME_COUNT            EQU 3            ; Number of genomes
+DEF GENOME_COUNT            EQU 16            ; Number of genomes
+DEF GENOME_FAMILY_COUNT     EQU 4            ; Number of different families (types) of genomes (must match the defined tiles in enemies)
+DEF GENOME_MEMBER_COUNT     EQU 4            ; Number of members per family
 DEF GENOME_STRUCT_SIZE      EQU 11           ; Total bytes per genome in WRAM
 ; --- Genome Struct Layout ---
 ; Total Size: 11 Bytes
-DEF OFF_GENOME_GENE_TYPE    EQU 0 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_GENOME_INDEX        EQU 0 ; Byte - Index of this genome (0-15) - REPLACES AI TYPE
 DEF OFF_GENOME_GENE_SPEED   EQU 1 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_GENOME_GENE_MAX_HP  EQU 2 ; Byte - Maximum HP
 DEF OFF_GENOME_GENE_DAMAGE  EQU 3 ; Byte - Damage to Player on Contact
@@ -20,10 +22,11 @@ DEF GENOME_FITNESS_MAX_COUNT EQU 8 ; Max number of enemies to evaluate per gener
 
 DEF KILL_COUNT_GOAL         EQU 16 ; Number of kills to levelup
 
+
 ; Enemy data constants
 ; ======================================================================================================
 DEF ENEMY_BASE              EQU $C200        ; Reserve memory block for all enemies
-DEF ENEMY_COUNT             EQU 13           ; Number of enemies (1 - 20)
+DEF ENEMY_COUNT             EQU 14           ; Number of enemies (1 - 20)
 DEF ENEMY_RESPAWN_DELAY     EQU 1            ; Frames to wait before respawn (60 = 1 sec)(can not be 0)
 
 ; --- Enemy Struct Layout ---
@@ -36,11 +39,11 @@ DEF OFF_ENEMY_CURRENT_HP    EQU 6 ; Byte - 0=Dead, otherwise Alive with current 
 DEF OFF_ENEMY_STATE         EQU 7 ; Byte - Internal State Timer (not inherited)
 
 ; --- Genes (Mutable Parameters) ---
-DEF OFF_ENEMY_GENE_TYPE     EQU 8 ; Byte - AI Type (0=Chaser, 1=Orbiter, etc.)
+DEF OFF_ENEMY_GENOME_INDEX  EQU 8 ; Byte - Index of the parent Genome (0-15) - REUSES GENE TYPE SLOT!
 DEF OFF_ENEMY_GENE_SPEED    EQU 9 ; Byte - Wait Timer Reset Value (0=Fast, 3=Slow)
 DEF OFF_ENEMY_GENE_MAX_HP   EQU 10 ; Byte - Maximum HP
 DEF OFF_ENEMY_GENE_DAMAGE   EQU 11 ; Byte - Damage to Player on Contact
-DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Ineria
+DEF OFF_ENEMY_GENE_A        EQU 12 ; Byte - Inertia
 DEF OFF_ENEMY_GENE_B        EQU 13 ; Byte - Avoidance
 DEF OFF_ENEMY_GENE_C        EQU 14 ; Byte - Spiral
 DEF OFF_ENEMY_GENE_TILE     EQU 15 ; Byte - Tile ID
@@ -60,6 +63,7 @@ DEF ENEMY_STRUCT_SIZE       EQU 24 ; Total bytes per enemy in WRAM
 
 DEF AVOIDANCE_RADIUS       EQU 32  ; Pixel distance for avoidance behavior
 
+DEF DESPAWN_LIMIT EQU 170 
 
 ; Player data constants
 ; ======================================================================================================
@@ -77,7 +81,7 @@ DEF PLAYER_RENDER_Y       EQU 84   ; Hardware Center of screen Y --> 72 - 4(Cent
 DEF PLAYER_MOVE_DELAY     EQU 0   
 DEF PLAYER_MOVE_ANIM_SPEED EQU 10  ; Animation speed (higher = slower)
 
-DEF PLAYER_DAMAGE   EQU 30
+DEF PLAYER_DAMAGE   EQU 32
 
 DEF PLAYER_START_HP     EQU 90 ; (0-180)
 DEF PLAYER_HITBOX_SIZE  EQU 5   ; Pixel distance for collision (1/2 width + buffer)
@@ -93,14 +97,15 @@ DEF DIR_LEFT_DOWN   EQU 5
 DEF DIR_DOWN        EQU 6
 DEF DIR_RIGHT_DOWN  EQU 7
 
+; XP System Constants
+DEF PLAYER_START_XP_GOAL    EQU 50  ; XP needed for Level 1 -> 2
+DEF ENEMY_XP_VAL            EQU 10  ; XP gained per kill
+DEF LEVEL_XP_INCREASE       EQU 25  ; Simple linear increase per level for now
+
 
 ; Weapon constants
 ; ======================================================================================================
-; Weapon Tile IDs
-DEF WEAPON_TILE_H  EQU 30  ; Horizontal blade
-DEF WEAPON_TILE_V  EQU 31  ; Vertical blade
-DEF WEAPON_TILE_D  EQU 32  ; Diagonal blade
-
+DEF WEAPON_TILE_BASE    EQU 30
 
 ; Auto Attack Config 
 ; The swing logic uses the 8 cardinal directions (45 degrees per step)
@@ -110,9 +115,6 @@ DEF WEAPON_ARC_STEPS    EQU  3  ; 8     5    3
 DEF WEAPON_START_OFFSET EQU -1  ; -4    -2   -1    ; Start 2 directions "back" relative to player facing
                                                     ; e.g. If Player looks Right(0), start Up(2 steps back/CCW)
                                 
-;DEF WEAPON_SWING_SPEED  EQU 2   ; Frames per rotational step (Higher = Slower swing)
-;DEF WEAPON_REPEAT_DELAY EQU 2   ; Frames to wait before auto-attacking again
-
 
 ; Keep these static
 DEF WEAPON_WAVE_SPEED    EQU 1   ; Wave Animation Step width in pixel
@@ -120,22 +122,35 @@ DEF WEAPON_ANIM_DELAY    EQU 0   ; ANIMATION SPEED: Frames to wait between steps
 
 ; Incremement with upgrade
 DEF WEAPON_COOLDOWN      EQU 25  ; Attack Speed (Frames to wait AFTER attack finishes (Higher = Slower fire rate))
-DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
+;DEF WEAPON_WAVE_MAX_DIST EQU 25  ; Attack Reach
+
+; Weapon Configuration
+DEF WEAPON_BASE_RANGE   EQU 24  ; Starting range (approx 4 tiles)
+DEF WEAPON_RANGE_INC    EQU 8   ; Growth per upgrade (1 tile)
+DEF WEAPON_MAX_RANGE    EQU 72  ; Hard Limit (Half screen width to prevent wrapping)
+
+; Weapon Width Levels (Number of extra sprite pairs/singles)
+DEF WEAPON_WIDTH_LVL0   EQU 0   ; Single (1 Direction)
+DEF WEAPON_WIDTH_LVL1   EQU 1   ; +1 (2 Directions)
+DEF WEAPON_WIDTH_LVL2   EQU 2   ; +1 (3 Directions)
+DEF WEAPON_WIDTH_LVL3   EQU 3   ; +1 (4 Directions)
+DEF WEAPON_WIDTH_LVL4   EQU 4   ; +1 (5 Directions)
+DEF WEAPON_WIDTH_LVL5   EQU 5   ; +1 (6 Directions)
+DEF WEAPON_WIDTH_LVL6   EQU 6   ; +1 (7 Directions)
+DEF WEAPON_WIDTH_LVL7   EQU 7   ; +1 (8 Directions / Full Circle) - MAX
+
+DEF HIT_DIST EQU 8   
 
 
-; Weapon direction spread
-DEF WEAPON_SPREAD_90       EQU 0    ; 1 direction       TODO: change angle that 2 and 4 directions stick together
-DEF WEAPON_SPREAD_180      EQU 1    ; 2 directions
-DEF WEAPON_SPREAD_360      EQU 2    ; 4 directions
-
-
-; Weapon Width Levels (Number of extra sprite pairs)
-DEF WEAPON_WIDTH_1      EQU 0   ; 1 Center
-DEF WEAPON_WIDTH_2      EQU 1   ; Center + 1 pair at 4px (Half)
-DEF WEAPON_WIDTH_3      EQU 2   ; Center + 1 pair at 4px + 1 pair at 8px (Full)
-DEF WEAPON_WIDTH_4      EQU 5   ; ... + 12px
-DEF WEAPON_WIDTH_5      EQU 10   ; ... + 16px
-
+; Upgrade Types
+; ======================================================================================================
+DEF UPGRADE_HEAL        EQU 0   ; Heal HP + MaxHP
+DEF UPGRADE_ATK_SPD     EQU 1   ; Reduce Cooldown
+DEF UPGRADE_RANGE       EQU 2   ; Increase Range
+;DEF UPGRADE_SPREAD      EQU 3   ; Increase Spread (90->180->360)
+DEF UPGRADE_WIDTH       EQU 3   ; Increase Width
+DEF UPGRADE_DAMAGE      EQU 4   ; Increases Damage
+DEF UPGRADE_MOVESPEED   EQU 5   ; Reduces Move-Delay
 
 
 ; Game States
@@ -147,7 +162,11 @@ DEF STATE_UPGRADE_SCREEN EQU 2  ; TODO: implement
 DEF STATE_CREDITS_SCREEN EQU 3  ; TODO: implement
 
 
-
 ; Title Screen
 ; ======================================================================================================
 DEF TITLE_BLINK_SPEED EQU 45   ; higher = slower
+
+
+; Text Engine Constants
+; ======================================================================================================
+DEF FONT_START_TILE      EQU 128  ; Start Index for ASCII Font in VRAM ($8500) needs to be big enough for Title Screen Pixel Art

@@ -2,13 +2,17 @@ INCLUDE "hardware.inc"
 INCLUDE "constants.inc"
 INCLUDE "memory.asm"
 INCLUDE "utils.asm"
+INCLUDE "text_engine.asm"
+INCLUDE "graphics.asm"
 INCLUDE "genomes.asm"
 INCLUDE "enemies.asm"
 INCLUDE "player.asm"
 INCLUDE "camera.asm"
 INCLUDE "weapon.asm"
 INCLUDE "title_screen_state.asm"
+INCLUDE "upgrade_state.asm"
 INCLUDE "gameplay_state.asm"
+
 
 
 SECTION "Header", ROM0[$0100]
@@ -57,7 +61,6 @@ main_loop:
     ; --- Read Input (important for all states) ---
     call update_keys
 
-
     ; --- Check State ---
     ld a, [wGameState]
 
@@ -67,8 +70,8 @@ main_loop:
     cp STATE_GAMEPLAY
     jr z, .run_gameplay_state
 
-    ;cp STATE_UPGRADE_SCREEN    ; TODO: implement
-    ;jr z, .run_upgrade_state
+    cp STATE_UPGRADE_SCREEN
+    jr z, .run_upgrade_state
 
     ;cp STATE_CREDITS_SCREEN    ; TODO: implement
     ;jr z, .run_credits_state
@@ -86,4 +89,10 @@ main_loop:
     ; --- RUN: Gameplay State ------------------------------------------------------------------------------
     .run_gameplay_state:
     call update_gameplay_state
+    jr main_loop
+
+
+    ; --- RUN: Upgrade State -------------------------------------------------------------------------------
+    .run_upgrade_state:
+    call update_upgrade_state
     jr main_loop
