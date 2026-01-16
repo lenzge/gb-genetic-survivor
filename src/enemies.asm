@@ -548,13 +548,16 @@ SpawnSingleEnemy:
     inc de
 
     ; --- Init Fitness Metrics ---
+    ; OFF_ENEMY_NEAR_COUNTER (18) + OFF_ENEMY_FIT (19, 20)
     xor a
-    ld [de], a  ; Low Byte
+    ld [de], a  ; Cleared OFF_ENEMY_NEAR_COUNTER (Offset 18)
     inc de
-    ld [de], a  ; High Byte
+    ld [de], a  ; Cleared OFF_ENEMY_FIT Low (Offset 19)
+    inc de
+    ld [de], a  ; Cleared OFF_ENEMY_FIT High (Offset 20)
     inc de
 
-    ; --- Init Target Position (Offset 20 & 22) ---
+    ; --- Init Target Position (Offset 21 & 23) ---
     ; Initialize with current Player Position
     ld hl, wPlayerY
     ld a, [hli]
@@ -835,8 +838,8 @@ update_enemies:
     pop hl              ; Restore Ptr (Offset 12)
     
     ; --- UPDATE TARGET (No Repulsion) ---
-    ; HL is currently at Offset 12. Target is at Offset 20.
-    ld bc, 8
+    ; HL is currently at Offset 12. Target is at Offset 21.
+    ld bc, 9
     add hl, bc          ; HL = Target Y Pointer
     ld d, h
     ld e, l             ; DE = Target Y Pointer
@@ -863,7 +866,7 @@ update_enemies:
 
     .update_target_with_repulsion:
     ; --- UPDATE TARGET (With Repulsion) ---
-    ; HL is currently at Offset 12. Target is at Offset 20.
+    ; HL is currently at Offset 12. Target is at Offset 21.
     
     ; --- SWARMING LOGIC ---
     ; If abs(Repulsion) > abs(PlayerDist) -> Disable Repulsion
@@ -1026,7 +1029,7 @@ update_enemies:
     pop bc              ; Restore modified Repulsion
     pop hl              ; Restore HL (Offset 12)
 
-    ld de, 8
+    ld de, 9
     add hl, de          ; HL = Target Y Pointer
     ld d, h
     ld e, l             ; DE = Target Y Pointer
@@ -1160,7 +1163,7 @@ update_enemies:
     ; Check if High Bytes are non-zero (Dist >= 256)
     ld a, d
     or b
-    jp nz, .done_fitness
+    jr nz, .update_ptr_reset_zero    ; If any High Byte != 0, Dist >= 256 -> Reset & 0 Points
 
     ; Both distances < 256. Valid for fitness check.
     ; Distances are in E (Y) and C (X). Only need to check Low Bytes.
@@ -1177,29 +1180,64 @@ update_enemies:
     ld b, 0         ; Points accum
     
     cp 48
-    jr nc, .done_fitness ; >= 48 -> 0 Point
+    jr nc, .update_ptr_reset_zero ; >= 48 -> 0 Point & Reset
     
     inc b           ; +1 Points (< 48)
     
     cp 32
-    jr nc, .apply_points ; >= 32 -> 1 Points
-    
+    jr nc, .update_ptr_apply ; >= 32 -> 1 Points (Reset logic inside)
+
     inc b           ; +2 Points (< 32)
     
     cp 16
-    jr nc, .apply_points ; >= 16 -> 2 Points
+    jr nc, .update_ptr_apply ; >= 16 -> 2 Points
     
     inc b
     inc b           ; +4 Points (< 16)
 
-    .apply_points:
-    ; Prepare HL for Fitness Update
-    ; HL currently at Offset 3 (X High) -> We need Offset 18 (OFF_ENEMY_FIT)
-    ; 18 - 3 = 15
+    .update_ptr_apply:
+    ; HL currently at Offset 3 (X High) -> We need Offset 18 (OFF_ENEMY_NEAR_COUNTER)
+    push de
     ld de, 15
     add hl, de
+    pop de
+
+    ; Check if we should update Near Counter (Dist < 32 => B >= 2)
+    ld a, b
+    cp 2
+    jr c, .reset_counter_keep_points
+
+    ; Update Near Counter
+    ld a, [hl]
+    inc a
+    ld [hl], a          ; Store back Near Counter
+    
+    ; Add Near Counter to b (but divided by 4)
+    srl a
+    srl a
+    add b
+    ld b, a
+    jr .apply_fitness
+
+    .update_ptr_reset_zero:
+    ld b, 0             ; 0 Points
+    ; Move HL to Offset 18
+    ld de, 15
+    add hl, de
+    
+    .reset_counter_keep_points:
+    xor a
+    ld [hl], a         ; Reset Near Counter if the distance was too high
+
+    .apply_fitness:
+    ; HL is at OFF_ENEMY_NEAR_COUNTER
+    inc hl              ; Point to OFF_ENEMY_FIT Low
 
     ; Add B to fitness [HL]
+    ld a, b
+    and a
+    jr z, .done_fitness ; Skip if 0 points
+    
     ld a, [hl]
     add b
     ld [hli], a         ; Store Low, Inc HL
@@ -1573,10 +1611,10 @@ ai_chaser_update:
     ld b, a
     ; HL is now at Offset 4
     
-    ; 3. Move HL to Target Y (Offset 20)
-    ; Offset 4 to 20 is +16
+    ; 3. Move HL to Target Y (Offset 21)
+    ; Offset 4 to 21 is +17
     push de             ; Save Enemy Y
-    ld de, 16
+    ld de, 17
     add hl, de
     pop de              ; Restore Enemy Y
     ; HL is now at Offset 20 (Target Y)
@@ -1611,8 +1649,8 @@ ai_chaser_update:
     ; New_DY = DY + (DX / 2)
 
     ; Readout Gene C (Spiral Strength)
-    ; HL is at Offset 23, we need Offset 14
-    ld bc, -9
+    ; HL is at Offset 24, we need Offset 14
+    ld bc, -10
     add hl, bc
     ld a, [hl]          ; A = Gene C (Spiral Strength)
     ld [wTemp], a       ; Save Strength to wTemp
@@ -2143,9 +2181,9 @@ draw_enemies:
     
     ; --- Advance DE to next enemy ---
     ; DE is at Offset 15. Next is at Offset 24 (relative to start).
-    ; So we need to add 9 (24 - 15).
+    ; So we need to add 10 (25 - 15).
     ld a, e
-    add 9
+    add 10
     ld e, a
     jr nc, .next_nc
     inc d
@@ -2194,10 +2232,10 @@ draw_enemies:
     ld [hli], a         ; Attr=0
 
     ; --- Advance DE to next enemy (From Offset 3) ---
-    ; DE is at Offset 3. Next is at Offset 24.
-    ; Add 21.
+    ; DE is at Offset 3. Next is at Offset 25.
+    ; Add 22.
     ld a, e
-    add 21
+    add 22
     ld e, a
     jr nc, .hide_nc
     inc d
