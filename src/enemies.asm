@@ -652,7 +652,7 @@ update_enemies:
     ld a, [hl]              ; Load new state for check
     pop hl                  ; Restore Base
 
-    ; --- UPDATE FITNESS BY TIME (Seconds Survived) ---
+    /* ; --- UPDATE FITNESS BY TIME (Seconds Survived) ---
     and 63                  ; Check every ~1 second (64 frames)
     jr nz, .skip_fitness_time
     
@@ -662,7 +662,7 @@ update_enemies:
     inc [hl]                ; Increment Fitness by 1 each Seconds Survived
     pop hl                  ; Restore Base
     
-    .skip_fitness_time:
+    .skip_fitness_time: */
     
     ; --- UPDATE TARGET POSITION (Buffer Player Position) ---
     push hl                 ; Save Base
@@ -1076,7 +1076,139 @@ update_enemies:
     ; --- MOVE ---
     call ai_chaser_update
 
-    jr .next_enemy_iteration
+    ; --- FITNESS BY DISTANCE TO PLAYER ---
+    push hl                 ; Push 3# Enemy Pointer
+
+    ; Check if we should calculate new fitness (every 64 frames)
+    ld bc, OFF_ENEMY_STATE
+    add hl, bc
+    ld a, [hl]
+    and 63
+    jr z, .calc_dist_fitness
+    
+    pop hl                  ; Restore Stack (Cleanup 3#)
+    jp .next_enemy_iteration
+
+.calc_dist_fitness:
+    ; Get player position (Standard: D=High, E=Low)
+    ld hl, wPlayerY
+    ld a, [hli]
+    ld e, a                ; E = Player Y Low
+    ld d, [hl]             ; D = Player Y High       
+    ; DE = Player Y
+
+    ld hl, wPlayerX
+    ld a, [hli]
+    ld c, a                ; C = Player X Low
+    ld b, [hl]             ; B = Player X High
+    ; BC = Player X
+
+    ; Calculate Y Distnce (Result in DE)
+    pop hl                  ; Restore 3# Enemy Pointer -> Start is enemy y 
+    ld a, [hl]              ; Enemy Y Low
+    sub e                   ; A = EnemyY - PlayerY Low
+    ld e, a                 ; Store in E (Low)
+    inc hl
+    ld a, [hl]              ; Enemy Y High
+    sbc d                   ; A = EnemyY - PlayerY High
+    ld d, a                 ; Store in D (High)
+    ; DE = Signed Y Dist (D=High, E=Low)
+
+    ; Abs(DE)
+    bit 7, d                ; Check Sign (High Byte)
+    jr z, .abs_y_done
+    
+    ; Negate DE (Two's Complement: INV + 1)
+    ld a, e
+    cpl
+    add 1
+    ld e, a
+    ld a, d
+    cpl 
+    adc 0
+    ld d, a
+    .abs_y_done:
+    ; DE = Abs(Y Dist)
+
+    ; Calculate X Distance (Result in BC)
+    inc hl                ; Point to X Low (Was Y High)
+    ld a, [hl]            ; Enemy X Low
+    sub c                 ; A = EnemyX - PlayerX Low
+    ld c, a               ; Store in C (Low)
+    inc hl                ; Move to X High
+    ld a, [hl]            ; Enemy X High
+    sbc b                 ; A = EnemyX - PlayerX High
+    ld b, a               ; Store in B (High)
+    ; BC = Signed X Dist (B=High, C=Low)
+
+    ; Abs(BC)
+    bit 7, b              ; Sign is in High Byte (B)
+    jr z, .abs_x_done
+    
+    ld a, c
+    cpl
+    add 1
+    ld c, a
+    ld a, b
+    cpl 
+    adc 0
+    ld b, a
+    .abs_x_done:
+    ; BC = Abs(X Dist)
+
+    ; --- FITNESS REWARD FOR LOW DISTANCE TO PLAYER ---
+    ; Check if High Bytes are non-zero (Dist >= 256)
+    ld a, d
+    or b
+    jp nz, .done_fitness
+
+    ; Both distances < 256. Valid for fitness check.
+    ; Distances are in E (Y) and C (X). Only need to check Low Bytes.
+
+    ; 1. Calculate MAX(AbsX, AbsY) -> A
+    ld a, e         ; A = Y
+    cp c            ; Compare Y - X
+    jr nc, .got_max ; If Y >= X (No Carry), A is already Max
+    ld a, c         ; Else A = X
+    .got_max:
+    ; A now holds the larger distance. We only need to check this single value.
+
+    ; 2. Cascading Fitness Checks
+    ld b, 0         ; Points accum
+    
+    cp 48
+    jr nc, .done_fitness ; >= 48 -> 0 Point
+    
+    inc b           ; +1 Points (< 48)
+    
+    cp 32
+    jr nc, .apply_points ; >= 32 -> 1 Points
+    
+    inc b           ; +2 Points (< 32)
+    
+    cp 16
+    jr nc, .apply_points ; >= 16 -> 2 Points
+    
+    inc b
+    inc b           ; +4 Points (< 16)
+
+    .apply_points:
+    ; Prepare HL for Fitness Update
+    ; HL currently at Offset 3 (X High) -> We need Offset 18 (OFF_ENEMY_FIT)
+    ; 18 - 3 = 15
+    ld de, 15
+    add hl, de
+
+    ; Add B to fitness [HL]
+    ld a, [hl]
+    add b
+    ld [hli], a         ; Store Low, Inc HL
+    ld a, [hl]
+    adc 0               ; Add Carry to High
+    ld [hl], a          ; Store High
+    
+    .done_fitness:
+    jp .next_enemy_iteration
 
 
     ; --- RESPAWN LOGIC ---
@@ -1135,9 +1267,9 @@ update_enemies:
     ; We need to read OFF_ENEMY_FIT from DE
     ld hl, OFF_ENEMY_FIT
     add hl, de
-    ld a, [hli]             ; Low Byte
+    ld a, [hli]             ; Low
     ld b, a
-    ld c, [hl]              ; High Byte -> BC = Fitness
+    ld c, [hl]              ; High -> BC = Fitness
     
     pop hl                  ; Restore Genome Pointer
     
@@ -1422,10 +1554,6 @@ ai_chaser_update:
     
     pop hl              ; Restore Start Ptr for Logic
     ; --- END SPEED CHECK ---
-
-    ; --- INERTIA CHECK REMOVED ---
-    ; We now use Inertia only for Target Position Buffering.
-    ; The Chaser should always try to move towards the (buffered) target.
     
     
 ; --- OPTIMIZED DISTANCE CALCULATION ---
@@ -2092,7 +2220,7 @@ RespawnDirTable:
     
     db   0,  110   ; 0 Right
     db -78,   78   ; 1 RightUp
-    db -110,   0   ; 2 Up
+    db -110,  0   ; 2 Up
     db -78,  -78   ; 3 LeftUp
     db   0, -110   ; 4 Left
     db  78,  -78   ; 5 LeftDown
