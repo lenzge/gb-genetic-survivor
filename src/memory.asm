@@ -38,6 +38,16 @@ wUpgradeOptionLeft:  ds 1    ; ID of left option
 wUpgradeOptionRight: ds 1    ; ID of right option
 wUpgradeCursor:      ds 1    ; 0 = Left, 1 = Right
 
+wAudioSFXPriority: ds 1    ; Timer/Flag for SFX Priority    
+wMusicActive:   ds 1    ; 1 = Play Music, 0 = Silence (SFX only)
+
+; Audio Priority Timers
+wSFXTimerCH1:   ds 1    ; Timer to block Music on Channel 1
+wSFXTimerCH2:   ds 1    ; Timer to block Music on Channel 2
+wSFXTimerCH4:   ds 1    ; Timer to block Music on Channel 4 (Noise)
+
+wAudioPauseTimer:  ds 1    ; Timer to keep music paused for dramatic effect
+
 
 ; ======================================================================================================
 SECTION "Input Variables", WRAM0

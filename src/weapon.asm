@@ -550,8 +550,16 @@ check_visual_collision:
     jp .next_enemy      ; Weiter zum nächsten Gegner
 
 .is_dead:
+    push hl
+    push bc
+    push de             
+    ld a, SFX_KILL_ENEMY
+    call play_sfx
+    pop de
+    pop bc
+    pop hl 
 
-    push hl 
+    push hl
 
     ; --- 1. ADD XP ---
     ld hl, wPlayerXP
@@ -728,6 +736,18 @@ scan_for_weapon_hit:
 
     ; HIT DETECTED
     ld a, 1
+    
+    push af             
+    push bc
+    push de
+    push hl
+    ld a, SFX_HIT_ENEMY 
+    call play_sfx       
+    pop hl
+    pop de
+    pop bc
+    pop af
+
     ret
 
 .miss_candidate_x:

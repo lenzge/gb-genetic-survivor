@@ -170,3 +170,16 @@ DEF TITLE_BLINK_SPEED EQU 45   ; higher = slower
 ; Text Engine Constants
 ; ======================================================================================================
 DEF FONT_START_TILE      EQU 128  ; Start Index for ASCII Font in VRAM ($8500) needs to be big enough for Title Screen Pixel Art
+
+
+; Audio
+; ======================================================================================================
+DEF SFX_NONE            EQU 0
+DEF SFX_UI_SWITCH       EQU 1
+DEF SFX_UI_SELECT       EQU 2
+DEF SFX_HIT_ENEMY       EQU 3
+DEF SFX_HIT_PLAYER      EQU 4
+DEF SFX_KILL_ENEMY      EQU 5
+DEF SFX_GAME_OVER       EQU 6
+DEF SFX_UPGRADE_OPEN    EQU 7
+DEF SFX_UPGRADE_PICK    EQU 8
