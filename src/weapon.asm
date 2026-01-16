@@ -690,11 +690,12 @@ scan_for_weapon_hit:
 
 .search_loop:
     inc hl
-    inc hl              
+    inc hl              ; Point to Tile ID
     ld a, [hl]
     dec hl
-    dec hl              
+    dec hl              ; Point back to Y
 
+    ; Check logic seems fine here (filtering by ID)
     cp 30 
     jr c, .next_candidate
     cp 40
@@ -703,7 +704,7 @@ scan_for_weapon_hit:
     jr .check_dist
 
 .check_dist:
-    ld a, [hli]       
+    ld a, [hli]       ; Load Y and Inc HL -> Point to X
     sub b             
     bit 7, a
     jr z, .pos_y
@@ -712,9 +713,9 @@ scan_for_weapon_hit:
 
 .pos_y:
     cp HIT_DIST
-    jr nc, .miss_candidate_x
+    jr nc, .miss_candidate_x ; Jump if Y missed
 
-    ld a, [hl]        
+    ld a, [hl]        ; Load X (HL is already at X)
     sub c             
     bit 7, a
     jr z, .pos_x
@@ -723,19 +724,28 @@ scan_for_weapon_hit:
 
 .pos_x:
     cp HIT_DIST
-    jr nc, .miss_candidate_x
+    jr nc, .miss_candidate_x ; Jump if X missed
 
+    ; HIT DETECTED
     ld a, 1
     ret
 
 .miss_candidate_x:
-    dec hl            
+    ; We are currently at X (Byte 1) or incremented past Y.
+    ; If we came from .pos_y, HL points to X (Byte 1).
+    ; If we came from .pos_x, HL points to X (Byte 1).
+    ; We need to align HL to the START of the NEXT sprite (Byte 4 of current -> Byte 0 of next)
+    
+    dec hl  ; Back to Byte 0 (Y) of current Sprite
+            
 
 .next_candidate:
-    dec hl
-    dec hl
-    dec hl
-    dec hl
+    ; Go to next sprite (+4 bytes)
+    inc hl
+    inc hl
+    inc hl
+    inc hl
+    
     dec e
     jr nz, .search_loop
     
