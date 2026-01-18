@@ -1,9 +1,9 @@
 ; Genome data constants
 ; ======================================================================================================
 DEF GENOME_BASE             EQU $C100        ; Reserve memory block for all genomes
-DEF GENOME_COUNT            EQU 16            ; Number of genomes
-DEF GENOME_FAMILY_COUNT     EQU 4            ; Number of different families (types) of genomes (must match the defined tiles in enemies)
-DEF GENOME_MEMBER_COUNT     EQU 4            ; Number of members per family
+DEF GENOME_COUNT            EQU 9            ; Number of genomes
+DEF GENOME_FAMILY_COUNT     EQU 3            ; Number of different families (types) of genomes (must match the defined tiles in enemies)
+DEF GENOME_MEMBER_COUNT     EQU 3            ; Number of members per family
 DEF GENOME_STRUCT_SIZE      EQU 11           ; Total bytes per genome in WRAM
 ; --- Genome Struct Layout ---
 ; Total Size: 11 Bytes

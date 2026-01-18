@@ -278,17 +278,6 @@ enemy_tile_3:
     dw `30333303 
     dw `30000003
 
-enemy_tile_4:
-    ; === Robot ===
-    dw `00033000  
-    dw `03333330
-    dw `32111123  
-    dw `32111123
-    dw `32222223
-    dw `03222230
-    dw `03000030  
-    dw `00000000
-
 enemy_tile_1_b:
     ; === Blob Frame 2 ===
     dw `00000000
@@ -322,7 +311,8 @@ enemy_tile_3_b:
     dw `03333330
     dw `03000030
 
-enemy_tile_4_b:
+enemy_tile_end:
+    enemy_tile_4_b:
     ; === Robot ===
     dw `00033000  
     dw `03333330
@@ -333,7 +323,16 @@ enemy_tile_4_b:
     dw `00300300  
     dw `00300300
 
-enemy_tile_end:
+    enemy_tile_4:
+    ; === Robot ===
+    dw `00033000  
+    dw `03333330
+    dw `32111123  
+    dw `32111123
+    dw `32222223
+    dw `03222230
+    dw `03000030  
+    dw `00000000
 
 
 upgrade_tiles_start:

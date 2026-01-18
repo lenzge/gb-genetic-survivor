@@ -405,18 +405,19 @@ SpawnSingleEnemy:
 
 
 ; --- INIT ENEMY GENES ---------------------------------------------------------------------------------
-    ; NEW: Select a random genome from wGenomeData and copy it
+    ; Select a random genome from wGenomeData and copy it
     
     ; 1. Select Random Genome Index (0 to GENOME_COUNT-1)
-    ; Rejection Sampling: Keep rolling until we get a number < GENOME_COUNT
-.pick_genome_loop:
-    call Random4        ; Returns 0-15
-                        ; Note: If GENOME_COUNT is 16, this covers 0-15 perfectly.
-                        ; If GENOME_COUNT is < 16, we use rejection sampling.
-    
-    cp GENOME_COUNT     
-    jr nc, .pick_genome_loop ; If >= GENOME_COUNT, try again (only needed if COUNT < 16)
-    
+    ; Specialized for Genome Count = 9. Try a uniform distribution. If out of range, subtract until in range.
+    call Random4
+    cp GENOME_COUNT      ; Check if < GENOME_COUNT
+    jr c, .index_ok
+    sub 2
+    cp GENOME_COUNT
+    jr c, .index_ok    
+    sub 7
+    .index_ok:
+
     ; 2. Calculate Source Address (wGenomeData + Index * GENOME_STRUCT_SIZE)
     ; We use a loop to be safe against changing GENOME_STRUCT_SIZE and to preserve DE
     
