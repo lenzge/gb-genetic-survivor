@@ -454,7 +454,16 @@ _apply_mutation_to_de:
     bit 7, a        ; 50% chance to mutate stats vs params
     jr nz, .mutate_params
     
+    ; --- SAFETY BREAKER (Stack Counter) ---
+    ld a, 20
+    push af                 ; Push retry counter. Stack: [Counter] [Ret]
+
 .mutate_stats:
+    pop af                  ; Get counter
+    dec a
+    jr z, .abort_clean      ; If 0, abort (Stack is clean 20->19...->0)
+    push af                 ; Save counter back
+    
     ; Pick Stat to INC (0=Speed, 1=HP, 2=Damage)
     call Random4
     and 3
@@ -510,8 +519,8 @@ _apply_mutation_to_de:
     add a, OFF_GENOME_GENE_SPEED
     ld l, a
     ld h, 0
-    pop de                  ; Restore Genome Start
-    push de                 ; Save again
+    pop de                  ; Restore Genome Start (from INC)
+    push de                 ; Save again (for DEC)
     add hl, de              ; HL = Address of Stat to DEC
     
     ld a, [hl]
@@ -520,7 +529,8 @@ _apply_mutation_to_de:
     
     ld [hl], a
     
-    pop de                  ; Restore Genome Start
+    pop de                  ; Restore Genome Start (from DEC)
+    pop af                  ; CLEAN STACK: Remove Retry Counter
     ret
 
 .stat_mutation_fail:
@@ -543,6 +553,10 @@ _apply_mutation_to_de:
     
     pop de
     jr .mutate_stats        ; Retry
+
+.abort_clean:
+    ; Stack is clean (pop af happened before dec a)
+    ret
 
 .mutate_params:
     ; Mutate A, B, or C
