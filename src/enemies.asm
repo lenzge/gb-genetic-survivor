@@ -487,15 +487,22 @@ SpawnSingleEnemy:
     sla a
     sla a
     sla a
-    sla a               ; A = Points * 32
-    add 128             ; Base HP
+    sla a
+    sla a               ; A = Points * 64
+    add 64             ; Base HP
     ld [hl], a          ; Store Max HP
 
     ; --- Fix Damage (Offset 11) ---
     inc hl              ; HL -> Offset 11 (Damage)
     ld a, [hl]          ; Load Raw Damage (0-7)
-    add 8               ; Base Damage 8
-    ld [hl], a          ; Store Damage
+    push hl             ; Save Ptr
+    ld hl, DamageTable
+    ld c, a
+    ld b, 0
+    add hl, bc
+    ld a, [hl]          ; Load Actual Damage
+    pop hl              ; Restore Ptr
+    ld [hl], a          ; Store Actual Damage
     
     ; --- Fix Gene A (Offset 12) - Convert Index to Mask ---
     inc hl              ; HL -> Offset 12 (Gene A)
@@ -597,16 +604,29 @@ InertiaMaskTable:
     db 3    ; 0: 4 Frames
     db 15   ; 1: 32 Frames
     db 31   ; 2: 64 Frames
-    db 63  ; 3: 128 Frames
+    db 63   ; 3: 128 Frames
 
 ; Table maps Gene B Index (0-3) to Avoidance Shift Amount
 ; Defines how strongly enemies avoid each other (Lower Shift = Stronger)
 AvoidanceMaskTable:
 ; ======================================================================================================
-    db 4   ; 0: No Avoidance 0
-    db 8   ; 1: Low Avoidance 8
-    db 16  ; 2: Medium Avoidance 16
-    db 32  ; 3: High Avoidance 32
+    db 0   ; 0: No Avoidance 0
+    db 12   ; 1: Low Avoidance 8
+    db 24  ; 2: Medium Avoidance 16
+    db 48  ; 3: High Avoidance 32
+
+; Damage Lookup Table
+; Maps Damage Index (0-7) to Actual Damage Value (exponential scaling)
+DamageTable:
+; ======================================================================================================
+    db 8    ; Index 0: Damage 8
+    db 10   ; Index 1: Damage 12
+    db 14   ; Index 2: Damage 16
+    db 20   ; Index 3: Damage 20
+    db 28   ; Index 4: Damage 24
+    db 38   ; Index 5: Damage 28
+    db 50   ; Index 6: Damage 32
+    db 64   ; Index 7: Damage 40
 
 
 
@@ -1272,6 +1292,7 @@ update_enemies:
     
     ld d, h
     ld e, l                 ; DE = Enemy Pointer
+
 
     ; --- NEW: Activate Respawn Mode ---
     ld a, 1                 ; A=1 triggers Directional Respawn Logic
