@@ -602,16 +602,16 @@ check_visual_collision:
     push bc ; Save Loop Counter
     push de ; Save OAM Ptr
 
-    ; 1. DE = Enemy Start (Copy HL)
+    ; DE = Enemy Start (Copy HL)
     ld d, h
     ld e, l
 
-    ; 2. Get Genome Index (Offset 8)
+    ; 1. Get Genome Index (Offset 8)
     ld bc, OFF_ENEMY_GENOME_INDEX ; Should be 8
     add hl, bc
     ld a, [hl]      ; A = Genome Index
 
-    ; 3. Calculate Genome Address: GENOME_BASE + (A * 11)
+    ; 2. Calculate Genome Address: GENOME_BASE + (A * 11)
     ld l, a
     ld h, 0
     ld b, h
@@ -623,6 +623,18 @@ check_visual_collision:
     add hl, bc      ; x11
     ld bc, GENOME_BASE
     add hl, bc      ; HL = Genome Pointer
+
+    ; 3. Check Fitness Count Limit
+    push hl         ; Save Genome Pointer
+    ld bc, OFF_GENOME_FITNESS_COUNT
+    add hl, bc
+    ld a, [hl]
+    cp GENOME_FITNESS_MAX_COUNT
+    jr nc, .skip_fitness_save ; If full, skip saving
+    
+    ; Increment Count
+    inc [hl]
+    pop hl          ; Restore Genome Pointer (Base)
 
     ; 4. Get Enemy Fitness (from DE + 18)
     push hl         ; Save Genome Ptr
@@ -643,10 +655,15 @@ check_visual_collision:
     adc c
     ld [hl], a
 
+    jr .restore_pointer
+
+.skip_fitness_save:
+    pop hl
+
+.restore_pointer:
     pop de  ; Restore OAM Ptr
     pop bc  ; Restore Loop Counter
     pop hl  ; Restore Enemy Start Ptr
-
     
 .skip_level_up:
     ; 3. If HP == 0 -> Hide Sprite + set respawn timer
