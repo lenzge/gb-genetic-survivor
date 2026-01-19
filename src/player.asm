@@ -414,6 +414,20 @@ check_player_collision:
 .hp_ok:
     ld [wPlayerHP], a
     
+    ; --- PLAY HIT SOUND ---
+    push af                 
+    push bc
+    push de
+    push hl
+    
+    ld a, SFX_HIT_PLAYER    
+    call play_sfx           
+    
+    pop hl                  
+    pop de
+    pop bc
+    pop af                  
+
     ; --- Check Death ---
     and a                   ; Is HP == 0?
     jp z, .game_over        ; YES -> GAME OVER
@@ -444,6 +458,10 @@ check_player_collision:
     ; We are deeply nested: loop -> check_player_collision -> .game_over
     pop hl
     pop bc
+
+    ; --- PLAY GAME OVER SOUND ---
+    ld a, SFX_GAME_OVER
+    call play_sfx
     
     ; 2. CLEAR OAM COMPLETELY (Important!)
     ; We overwrite all 40 sprites with 0 so no "ghosts" remain in the title screen
@@ -459,6 +477,9 @@ check_player_collision:
     ; 3. Change State
     ld a, STATE_TITLE_SCREEN
     ld [wGameState], a
+
+    ; 4. START TITLE MUSIC 
+    call load_title_music
 
     ; 4. FIX: Initialize Title Screen!
     ; This loads the "PRESS START" tiles and clears the map
