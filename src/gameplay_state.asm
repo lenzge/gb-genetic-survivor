@@ -232,16 +232,33 @@ update_gameplay_state:
     call check_visual_collision
 
 
-    ; --- PHASE 2: RENDERING (VBlank) ------------------------------------------------------------------
-    .wait_vblank:
-    ld a, [rLY]
+; --- PHASE 2: RENDERING (Fixed VBlank Sync) -------------------------------------------------------
+    
+    ; 1. Update Audio
+    ; We call this here to ensure music/SFX advances exactly once per frame.
+    call update_audio       
+
+    ; 2. Wait for Active Display (Prevent Turbo-Mode)
+    ; We loop here as long as we are still in VBlank (Lines > 144) from the previous frame.
+    ; This ensures we don't accidentally run the logic multiple times during one VBlank.
+.wait_active:
+    ldh a, [rLY]
+    cp 144
+    jr nc, .wait_active
+
+    ; 3. Wait for NEW VBlank Start (Line 144)
+    ; Now we wait until the screen finished drawing lines 0-143.
+.wait_vblank:
+    ldh a, [rLY]
     cp 144
     jr c, .wait_vblank
 
 
+    ; --- VBLANK HAS STARTED ---
+    ; Now it is safe to write to OAM via DMA
+
     ; --- Copy sprites (DMA Transfer) ---
     ; This copies Shadow OAM ($C000) to Hardware OAM ($FE00)
-    ; Must happen in VBlank!
     call _HRAM          
 
     call update_camera_hardware 

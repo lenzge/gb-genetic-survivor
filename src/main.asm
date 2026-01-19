@@ -2,6 +2,7 @@ INCLUDE "hardware.inc"
 INCLUDE "constants.inc"
 INCLUDE "memory.asm"
 INCLUDE "utils.asm"
+INCLUDE "audio.asm"
 INCLUDE "text_engine.asm"
 INCLUDE "graphics.asm"
 INCLUDE "genomes.asm"
@@ -12,6 +13,7 @@ INCLUDE "weapon.asm"
 INCLUDE "title_screen_state.asm"
 INCLUDE "upgrade_state.asm"
 INCLUDE "gameplay_state.asm"
+
 
 
 
@@ -41,6 +43,7 @@ entry_point:
     ; **Look up Wiki for more Info**
     call InitDMA
 
+    call init_audio
 
     ; --- Start in Title Screen ---
     ld a, STATE_TITLE_SCREEN

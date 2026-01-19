@@ -141,7 +141,7 @@ update_title_screen:
     inc [hl]                ; Increment Timer (1 per frame = 60 per second)
 
     ld a, [hl]
-    cp 250                 ; Cycle Limit: 120 Frames = 2 Seconds
+    cp 60                 ; Cycle Limit: 120 Frames = 2 Seconds
     jr c, .check_phase      ; If < 120, proceed
     
     ; --- Timer Limit Reached: Reset ---
@@ -153,7 +153,7 @@ update_title_screen:
     ; 0 to 79   -> Visible (1.33s)
     ; 80 to 119 -> Invisible (0.66s)
     
-    cp 125                 ; Split Point
+    cp 30                 ; Split Point
     jr c, .state_visible    ; If < 80 -> Visible
     
     ; --- STATE: INVISIBLE ---
@@ -198,15 +198,37 @@ update_title_screen:
 
     ; --- 3. SYNC TO 60 FPS (IMPORTANT) ----------------------------------------------------------------
 .sync_fps:
-    ldh a, [rLY]            ; Read current scanline
-    cp 144                  ; Check if VBlank (Line 144+) reached
-    jr c, .sync_fps         ; If not, wait. This locks the loop to 60Hz.
+    
+    ; 1. Audio Update (Must be called ONCE per frame)
+    call update_audio
+
+    ; 2. Wait until VBlank is OVER (Scanlines 0-143)
+    ; This loop prevents the code from running multiple times in the same VBlank interval.
+    ; If we don't do this, the game runs at 1000+ FPS during VBlank!
+.wait_active:
+    ldh a, [rLY]
+    cp 144
+    jr nc, .wait_active
+
+    ; 3. Wait for NEW VBlank Start (Line 144)
+.wait_vblank:
+    ldh a, [rLY]
+    cp 144
+    jr c, .wait_vblank
 
     ret
 
 
     ; --- Init Game when start is pressed --------------------------------------------------------------
 .start_pressed:
+    ; --- PLAY SFX ---
+    ld a, SFX_UI_SELECT
+    call play_sfx
+
+    ; 2. START GAMEPLAY MUSIC
+    ; This loads the new song pointer and enables music
+    call load_gameplay_music
+
     ; Seed RNG
     ld a, [rDIV]
     ld b, a

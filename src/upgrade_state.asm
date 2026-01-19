@@ -37,6 +37,11 @@ init_upgrade_state:
     jr nz, .clear_sw
 
 
+    ; --- PAUSE MUSIC ---
+    ; This stops the driver from ticking but keeps the song position in RAM.
+    call stop_music
+
+
     ; --- 2. LOGIC: RANDOMIZE UPGRADES (WITH SAFETY BREAK) ---------------------------------------------
 
     ; We implement a retry counter. If too many upgrades are maxed out, 
@@ -130,6 +135,9 @@ init_upgrade_state:
     ; B) Load Font Tiles (Using Text Engine)
     call LoadFont
 
+    ; --- PLAY OPEN SOUND ---
+    ld a, SFX_UPGRADE_OPEN
+    call play_sfx
 
     ; --- 5. DRAW TITLE TEXT ---------------------------------------------------------------------------
     ; "CHOOSE UPGRADE" using the new Text Engine
@@ -269,11 +277,29 @@ Str_Mov:  db "MoveSpd ", 0
 
 update_upgrade_state:
 ; ======================================================================================================
-    .wait:
+    
+    ; --- 1. AUDIO & SYNC ------------------------------------------------------------------------------
+    
+    call update_audio       ; Update Music/SFX once per loop
+
+    ; --- WAIT FOR ACTIVE DISPLAY (Scanlines 0-143) ---
+    ; We wait until the previous VBlank is OVER.
+    ; Without this, the CPU is so fast it runs this loop multiple times 
+    ; inside a single VBlank, causing "Turbo Music".
+.wait_active:
     ldh a, [rLY]
     cp 144
-    jr c, .wait
+    jr nc, .wait_active
 
+    ; --- WAIT FOR VBLANK START (Line 144) ---
+    ; Now we wait for the new frame to complete rendering.
+.wait_vblank:
+    ldh a, [rLY]
+    cp 144
+    jr c, .wait_vblank
+
+    
+    ; --- 2. INPUT HANDLING ----------------------------------------------------------------------------
     call update_keys
     ld a, [wNewKeys]
     ld b, a
@@ -283,6 +309,14 @@ update_upgrade_state:
     xor a
     ld [wUpgradeCursor], a  ; Cursor Left (0)
     call draw_cursor_visuals 
+    
+    push af                 
+    push bc
+    ld a, SFX_UI_SWITCH
+    call play_sfx
+    pop bc
+    pop af
+
     jr .end_input
 
     .check_right:
@@ -291,12 +325,26 @@ update_upgrade_state:
     ld a, 1
     ld [wUpgradeCursor], a  ; Cursor Right (1)
     call draw_cursor_visuals 
+
+    push af                 
+    push bc
+    ld a, SFX_UI_SWITCH
+    call play_sfx
+    pop bc
+    pop af
+
     jr .end_input
 
     .check_confirm:
     bit PADB_A, b
     jr z, .end_input
     call perform_upgrade_selection
+
+    ; --- RESUME MUSIC ---
+    ; Turn the music flag back on. The next update_audio in Gameplay 
+    ; will continue the song exactly where it stopped.
+    call resume_music
+
     call exit_upgrade_state
     .end_input:
     ret
@@ -385,6 +433,11 @@ exit_upgrade_state:
     ld a, STATE_GAMEPLAY
     ld [wGameState], a
     call init_enemies
+
+    ; Sound Select
+    ld a, SFX_UPGRADE_PICK
+    call play_sfx
+
     ret
 
 
