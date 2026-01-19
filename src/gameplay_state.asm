@@ -292,8 +292,16 @@ PerformLevelUp:
     ; 4) EVOLUTION
     ; Evaluate fitness & create new generation.
     ; But do NOT spawn them yet (init_enemies), so the old sprites stay frozen in background.
+
+    ; Only evolve every 2nd level (When Level is Odd: 3, 5, 7...)
+    ld a, [wPlayerLevel]
+    bit 0, a
+    jr z, .skip_evolution   ; Skip on even levels (2, 4, 6...)
+
     call evaluate_generation
     call mutate_genome
+
+.skip_evolution:
     
     ; 5) CHANGE STATE TO UPGRADE SCREEN
     ld a, STATE_UPGRADE_SCREEN

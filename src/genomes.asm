@@ -32,29 +32,37 @@ init_genomes:
     ld [wTemp3], a          ; Increment index for next Genome
     inc de                  ; DE -> Offset 1 (Speed)
 
-    ; --- POINT DISTRIBUTION SYSTEM (Total 8 Points) ---
-    ; Speed(0-3), HP(0-3), Damage(0-7)
+    ; --- POINT DISTRIBUTION SYSTEM (Total 6 Points) ---
+    ; Speed(0-2), HP(0-2), Damage(0-5)
     
-    ; 1. Speed Points (0-3)
+    ; 1. Speed Points (0-2)
     call Random4
     and 3
+    cp 3                    ; Max 2 Speed Points
+    jr nz, .speed_ok
+    ld a, 1                 ; Set speed to 1 if it was 3
+    .speed_ok:
     ld b, a                 ; B = Speed Points
     
-    ; 2. HP Points (0-3)
+    ; 2. HP Points (0-2)
     call Random4
     and 3
+    cp 3                    ; Max 2 HP Points
+    jr nz, .hp_ok
+    ld a, 1                 ; Set HP to 1 if it was 3
+    .hp_ok:
     ld c, a                 ; C = HP Points
     
     ; 3. Damage Points (Rest)
-    ld a, 8
+    ld a, 6
     sub b
     sub c
     ; Check for Overflow
-    cp 8
+    cp 6
     jr nz, .dist_ok
     
-    ; Fix: Damage=7, Speed=1
-    ld a, 7
+    ; Fix: Damage=5, Speed=1
+    ld a, 5
     inc b
     
     .dist_ok:
