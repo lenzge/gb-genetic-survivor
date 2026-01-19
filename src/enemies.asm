@@ -593,9 +593,9 @@ SpawnSingleEnemy:
 EnemySpeedTable:
 ; =======================================================================================================    
     db 4    ; Index 0: Slowest (Wait 6 frames)
-    db 3    ; Index 1: Slow    (Wait 4 frames)
-    db 2    ; Index 2: Fast    (Wait 3 frames)
-    db 1    ; Index 3: Fastest (Wait 2 frames)
+    db 2    ; Index 1: Slow    (Wait 4 frames)
+    db 1    ; Index 2: Fast    (Wait 3 frames)
+    db 0    ; Index 3: Fastest (Wait 2 frames)
 
 ; Table maps Gene A Index (0-3) to Inertia Mask
 ; Defines how often Target Position is updated    
@@ -623,10 +623,10 @@ DamageTable:
     db 10   ; Index 1: Damage 12
     db 14   ; Index 2: Damage 16
     db 20   ; Index 3: Damage 20
-    db 28   ; Index 4: Damage 24
-    db 38   ; Index 5: Damage 28
-    db 50   ; Index 6: Damage 32
-    db 64   ; Index 7: Damage 40
+    db 26   ; Index 4: Damage 24
+    db 34   ; Index 5: Damage 28
+    db 42   ; Index 6: Damage 32
+    db 52   ; Index 7: Damage 40
 
 
 

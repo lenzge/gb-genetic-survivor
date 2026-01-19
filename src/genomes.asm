@@ -454,109 +454,28 @@ _apply_mutation_to_de:
     bit 7, a        ; 50% chance to mutate stats vs params
     jr nz, .mutate_params
     
-    ; --- SAFETY BREAKER (Stack Counter) ---
-    ld a, 20
-    push af                 ; Push retry counter. Stack: [Counter] [Ret]
-
 .mutate_stats:
-    pop af                  ; Get counter
-    dec a
-    jr z, .abort_clean      ; If 0, abort (Stack is clean 20->19...->0)
-    push af                 ; Save counter back
-    
-    ; Pick Stat to INC (0=Speed, 1=HP, 2=Damage)
+    ; Pick Stat to Mutate (0=Speed, 1=HP, 2=Damage)
     call Random4
     and 3
     cp 3
-    jr z, .mutate_stats     ; Retry
-    ld b, a                 ; B = Stat to INC index
+    jr z, .mutate_stats     ; Retry if 3
     
-    ; Pick Stat to DEC
-    call Random4
-    and 3
-    cp 3
-    jr z, .mutate_stats     ; Retry
+    ld c, a                 ; Index
     
-    cp b
-    jr z, .mutate_stats     ; Retry if same
-    
-    ld c, a                 ; Store Stat to DEC index in C
+    ; Determine Max Bound
+    cp 2                    ; Is it Damage (Index 2)?
+    ld b, 7                 ; Default to Max 7 (Damage)
+    jr z, .got_max_stat
+    ld b, 3                 ; Else Max 3 (Speed, HP)
 
-    ; --- Apply INC ---
-    push de                 ; Save Genome Start
-    
-    ld a, b
-    add a, OFF_GENOME_GENE_SPEED
-    ld l, a
-    ld h, 0
-    add hl, de              ; HL = Address of Stat to INC
-    
-    ld a, [hl]
-    inc a
-    
-    ; Check Max Bounds
-    push af
-    ld a, b
-    cp 2
-    jr z, .check_damage_max
-    
-    ; Speed/HP Max 3
-    pop af
-    cp 4
-    jr nc, .stat_mutation_fail
-    jr .store_inc
-    
-.check_damage_max:
-    pop af
-    cp 8
-    jr nc, .stat_mutation_fail
-
-.store_inc:
-    ld [hl], a
-    
-    ; --- Apply DEC ---
+.got_max_stat:
+    ; Calculate Offset
     ld a, c
     add a, OFF_GENOME_GENE_SPEED
-    ld l, a
-    ld h, 0
-    pop de                  ; Restore Genome Start (from INC)
-    push de                 ; Save again (for DEC)
-    add hl, de              ; HL = Address of Stat to DEC
     
-    ld a, [hl]
-    sub 1
-    jr c, .stat_mutation_fail_dec ; Underflow
-    
-    ld [hl], a
-    
-    pop de                  ; Restore Genome Start (from DEC)
-    pop af                  ; CLEAN STACK: Remove Retry Counter
-    ret
-
-.stat_mutation_fail:
-    pop de                  ; Restore Genome Start
-    jr .mutate_stats        ; Retry
-    
-.stat_mutation_fail_dec:
-    ; Revert INC
-    pop de                  ; Restore Genome Start
-    push de
-    
-    ld a, b
-    add a, OFF_GENOME_GENE_SPEED
-    ld l, a
-    ld h, 0
-    add hl, de
-    ld a, [hl]
-    dec a
-    ld [hl], a
-    
-    pop de
-    jr .mutate_stats        ; Retry
-
-.abort_clean:
-    ; Stack is clean (pop af happened before dec a)
-    ret
+    ; Jump to common mutator
+    jr .apply_mutation_at_offset
 
 .mutate_params:
     ; Mutate A, B, or C
@@ -565,20 +484,23 @@ _apply_mutation_to_de:
     cp 3
     jr z, .mutate_params
     
+    ld b, 3                 ; Max Bound for Params is always 3
     add a, OFF_GENOME_GENE_A
+
+.apply_mutation_at_offset:
     ld l, a
     ld h, 0
-    add hl, de
+    add hl, de              ; HL = Address of Gene
     
     ld a, [hl]              ; Load current value
     
-    ; Check bounds
+    ; check bounds
     and a                   ; Check if 0
     jr z, .force_inc
-    cp 3                    ; Check if 3
+    cp b                    ; Check if Max (B)
     jr z, .force_dec
     
-    ; Randomly decide inc or dec
+    ; Random inc/dec
     call Random4
     bit 0, a
     jr nz, .force_dec
