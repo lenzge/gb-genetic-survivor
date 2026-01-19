@@ -33,9 +33,19 @@ Random8:
 ;   modifies A
 Random4:
 ; ======================================================================================================    
-    call Random8
-    swap a           ; Use UPPER 4 bits (better randomness in LCGs)
-    and $0F          ; Mask to 0-15
+    push bc               ; Preserve BC
+    ld b, 4               ; Generate 4 bits
+    ld c, 0               ; Accumulator
+.loop:
+    call Random8          ; Get random byte
+    rrca                  ; Move LSB to Carry
+    rl c                  ; Shift Carry into C
+    dec b                 ; Decrement counter
+    jr nz, .loop          ; Loop until 4 bits are gathered
+
+    ld a, c               ; Move result to A
+    and $0F               ; Mask result (0-15)
+    pop bc                ; Restore BC
     ret
 
 
