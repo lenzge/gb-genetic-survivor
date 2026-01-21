@@ -600,15 +600,12 @@ update_leaderboard:
     call init_title_screen
     
 .wait:
-    call update_audio
-    .w1:
-    ldh a, [rLY]
-    cp 144
-    jr nc, .w1
-    .w2:
-    ldh a, [rLY]
-    cp 144
-    jr c, .w2
+    ; --- AUDIO FIX & SYNC ---
+    ; REMOVED: call update_audio
+    
+    ; Wait for VBlank
+    halt
+    nop
     ret
 
 

@@ -30,14 +30,19 @@ wRandomSeed:            ds 1    ; RNG Seed
 wKillCount:             ds 1    ; Counter for killed enemies
 wGameTimeSeconds:       ds 2    ; Track playtime in seconds
 
+; --- HUD Optimization Cache ---
+wLastDrawnHP:           ds 1    ; Stores last drawn HP to prevent redraws
+wLastDrawnXP:           ds 2    ; Stores last drawn XP to prevent redraws
+
+; --- Upgrade System ---
+wUpgradeOptionLeft:     ds 1    ; ID of left option
+wUpgradeOptionRight:    ds 1    ; ID of right option
+wUpgradeCursor:         ds 1    ; 0 = Left, 1 = Right
+
 wGameState:             ds 1    ; Save current state (0=TitleScreen, 1=Gameplay..)    
 wPlayerDiagCounter:     ds 1    ; Counter for player diagonal movespeed
 
 wLevelUpTimer:          ds 1    ; Timer to delay the level up screen
-
-wUpgradeOptionLeft:     ds 1    ; ID of left option
-wUpgradeOptionRight:    ds 1    ; ID of right option
-wUpgradeCursor:         ds 1    ; 0 = Left, 1 = Right
 
 wAudioSFXPriority:      ds 1    ; Timer/Flag for SFX Priority    
 wMusicActive:           ds 1    ; 1 = Play Music, 0 = Silence (SFX only)

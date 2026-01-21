@@ -196,25 +196,17 @@ update_title_screen:
     ; Fall through to sync...
 
 
-    ; --- 3. SYNC TO 60 FPS (IMPORTANT) ----------------------------------------------------------------
+; --- 3. SYNC TO 60 FPS (IMPORTANT) ----------------------------------------------------------------
 .sync_fps:
     
-    ; 1. Audio Update (Must be called ONCE per frame)
-    call update_audio
+    ; 1. Audio Update
+    ; REMOVED: call update_audio
+    ; Audio is now handled in the VBlank Interrupt (main.asm).
 
-    ; 2. Wait until VBlank is OVER (Scanlines 0-143)
-    ; This loop prevents the code from running multiple times in the same VBlank interval.
-    ; If we don't do this, the game runs at 1000+ FPS during VBlank!
-.wait_active:
-    ldh a, [rLY]
-    cp 144
-    jr nc, .wait_active
-
-    ; 3. Wait for NEW VBlank Start (Line 144)
-.wait_vblank:
-    ldh a, [rLY]
-    cp 144
-    jr c, .wait_vblank
+    ; 2. Wait for VBlank (Power Saving & Sync)
+    ; Instead of a busy loop, we sleep until the interrupt.
+    halt
+    nop     ; Hardware Bug Fix
 
     ret
 
