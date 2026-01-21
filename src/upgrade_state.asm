@@ -138,7 +138,7 @@ init_upgrade_state:
 
     ; --- PLAY OPEN SOUND ---
     ld a, SFX_UPGRADE_OPEN
-    call play_sfx
+    call request_sfx
 
     ; --- 5. DRAW TITLE TEXT ---------------------------------------------------------------------------
     ; "CHOOSE UPGRADE" using the new Text Engine
@@ -293,7 +293,7 @@ update_upgrade_state:
     ld [wUpgradeCursor], a
     call draw_cursor_visuals 
     ld a, SFX_UI_SWITCH
-    call play_sfx
+    call request_sfx
     jr .end_input
 
     .check_right:
@@ -303,7 +303,7 @@ update_upgrade_state:
     ld [wUpgradeCursor], a
     call draw_cursor_visuals 
     ld a, SFX_UI_SWITCH
-    call play_sfx
+    call request_sfx
     jr .end_input
 
     .check_confirm:
@@ -372,7 +372,7 @@ exit_upgrade_state:
 
     ; --- SOUND & MUSIC RESTART ---
     ld a, SFX_UPGRADE_PICK
-    call play_sfx
+    call request_sfx
 
     ; IMPORTANT: Resume Music!
     ; This sets the wMusicActive Flag back to 1,

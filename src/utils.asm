@@ -66,29 +66,33 @@ SECTION "OAM DMA", ROM0
 ; The CPU can only read instructions from HRAM
 ; **Look up Wiki for more Info**
 InitDMA:
-; ======================================================================================================    
-    ld de, RunDMA           ; Source
-    ld hl, _HRAM            ; Save destination of our RunDMA function HRAM ($FF80 at the end of OAM)
-    ld bc, EndDMA - RunDMA  ; Length
+    ld de, RunDMA_Start     ; Source in ROM
+    ld hl, hOAMDMA          ; Destination in HRAM
+    ld bc, RunDMA_End - RunDMA_Start ; Length (calculated automatically)
     call memcopy
     ret
 
-    RunDMA:
-    ld a, $C0       ; Address to be copied: Shadow OAM ($C000 in OAM) ( $"C0"_00 only High Bit of address neccessary)
-    ldh [rDMA], a   ; Writing a start address in rDMA triggers hardcoded DMA transfer 
-                    ; --> Now DMA copys the next exact 160bytes to $FE00->$FE9F (save space at near end of OAM)
-                    ;   --> In our case: Shadow-OAM($C000 WRAM) byte-to-byte into $FE00->$FE9F OAM       
-                    ; --> While CPU runs the save code from _HRAM             
-                    ; This takes exactly 160µs 
-
-    ld a, 40        ; So we keep the CPU busy waiting (40 * 4 cycles = 160µs)
-    .wait:
-    dec a           
-    jr nz, .wait    ; The CPU is stuck here while the DMA chip copies sprites
-    
+; --- The Routine that runs inside HRAM ---
+RunDMA_Start:
+    ld a, HIGH(_OAMRAM)     ; Load High Byte of Shadow OAM ($C0)
+    ldh [rDMA], a           ; Start hardware DMA transfer
+    ld a, 40                ; Wait loop (160 microseconds)
+.wait:
+    dec a
+    jr nz, .wait
     ret
-    EndDMA:
+RunDMA_End:
 
+
+; ======================================================================================================
+; FUNCTION: Request SFX (Safe)
+; DESCRIPTION: Queues a sound effect to be played during the next VBlank.
+;              Use this instead of calling play_sfx directly to avoid crashes!
+; INPUT: A = SFX ID
+; ======================================================================================================
+request_sfx:
+    ld [wPendingSFX], a     ; Write ID to the mailbox
+    ret
 
         
 SECTION "Memory Helper", ROM0
@@ -155,6 +159,12 @@ stop_lcd_safe:
     xor a
     ld [rLCDC], a
     ret      
+
+
+; --- Reserve space in HRAM for the DMA routine ---
+SECTION "HRAM_DMA", HRAM[$FF80]
+hOAMDMA:: ds 16
+
 
 
 /*    

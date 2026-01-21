@@ -54,9 +54,9 @@ entry_point:
 
     ; --- 1. Init Stack Pointer (CRITICAL) ---
     ; The Stack Pointer (SP) determines where 'push', 'pop', 'call', and 'ret' store data.
-    ; We set it to the top of WRAM ($E000). The stack grows downwards.
+    ; We set it to the top of WRAM ($DFFF). The stack grows downwards.
     ; Without this, any subroutine call would crash the game immediately.
-    ld sp, $E000
+    ld sp, $DFFF
 
 
     ; --- 2. Setup DMA Transfer ---
@@ -165,7 +165,6 @@ main_loop:
 ; ======================================================================================================
 ; INTERRUPT HANDLERS
 ; ======================================================================================================
-
 VBlankHandler:
 ; ======================================================================================================
 ; TRIGGER: Automatic call every 16.7ms (Line 144 of Display)
@@ -173,36 +172,39 @@ VBlankHandler:
 ; ======================================================================================================
 
     ; --- 1. CONTEXT SAVING (CRITICAL) ---
-    ; This interrupt stops the Main Loop at a RANDOM moment.
-    ; The CPU registers (AF, BC, DE, HL) contain important data from the Main Loop.
-    ; We MUST save them to the Stack ("push") before we touch them.
-    ; If we don't, the Main Loop will crash when we return.
     push af
     push bc
     push de
     push hl
     
-    ; --- 2. UPDATE AUDIO ---
-    ; The music driver needs to advance one "tick" every frame.
-    ; By doing it here, the music speed remains constant (steady beat),
-    ; even if the gameplay code slows down due to many enemies on screen.
+    ; --- 2. CHECK SFX QUEUE (Mailbox) ---
+    ; Did the Main Loop request a sound?
+    ld a, [wPendingSFX]
+    and a
+    jr z, .no_sfx_request
+    
+    ; --- HANDLE REQUEST ---
+    ; We are inside an interrupt, so no other interrupt can disturb us here.
+    ; It is 100% safe to write to sound registers now.
+    
+    push af             ; Save SFX ID (A) to stack
+    xor a
+    ld [wPendingSFX], a ; Clear the mailbox (Reset to 0) immediately
+    pop af              ; Restore SFX ID to A
+    
+    call play_sfx       ; Execute the REAL play function
+    
+.no_sfx_request:
+
+    ; --- 3. UPDATE MUSIC ---
+    ; Ticks the music driver forward one frame.
     call update_audio
     
-    ; --- 3. OPTIONAL: GLOBAL TIMERS ---
-    ; If you need a global frame counter that never stops (even in lag),
-    ; you would increment it here.
-    ; ld hl, wFrameCounter
-    ; inc [hl]
-    
     ; --- 4. CONTEXT RESTORE ---
-    ; We retrieve the original values from the Stack ("pop").
-    ; IMPORTANT: Must be in REVERSE order of the "push" commands (LIFO).
     pop hl
     pop de
     pop bc
     pop af
 
     ; --- 5. RETURN ---
-    ; 'reti' = Return and Enable Interrupts.
-    ; The CPU jumps back to exactly where it was in the Main Loop.
     reti

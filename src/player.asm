@@ -421,7 +421,7 @@ check_player_collision:
     push hl
     
     ld a, SFX_HIT_PLAYER    
-    call play_sfx           
+    call request_sfx           
     
     pop hl                  
     pop de

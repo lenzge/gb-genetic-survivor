@@ -215,7 +215,7 @@ update_title_screen:
 .start_pressed:
     ; --- PLAY SFX ---
     ld a, SFX_UI_SELECT
-    call play_sfx
+    call request_sfx
 
     ; 2. START GAMEPLAY MUSIC
     ; This loads the new song pointer and enables music

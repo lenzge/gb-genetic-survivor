@@ -284,7 +284,7 @@ update_gameplay_state:
 
     ; 3. Hardware Update (DMA)
     ; Transfers the Shadow OAM (calculated in Phase 1) to the actual GPU OAM.
-    call _HRAM          
+    call hOAMDMA          
     call update_camera_hardware 
     ret
 
@@ -296,7 +296,7 @@ update_gameplay_state:
 Gameplay_HandleDeath:
     call stop_music         ; Silence audio
     ld a, SFX_GAME_OVER
-    call play_sfx
+    call request_sfx
     
     ; Check if score is high enough for leaderboard
     call check_new_highscore

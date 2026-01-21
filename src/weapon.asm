@@ -3,23 +3,20 @@ SECTION "WeaponCode", ROM0
 
 init_weapon:
 ; ======================================================================================================    
-; FUNCTION: Initialize Weapon State
-; DESCRIPTION: Resets all weapon variables to their default values at the start of the game.
-; ======================================================================================================    
     xor a
-    ld [wWeaponCooldown], a     ; Reset Timer
-    ld [wWeaponActive], a       ; Set State to Idle
-    ld [wWeaponStep], a         ; Reset Animation Step
-    ld [wWeaponTimer], a        ; Reset Animation Timer
+    ld [wWeaponCooldown], a
+    ld [wWeaponActive], a
+    ld [wWeaponStep], a      
+    ld [wWeaponTimer], a
 
     ld a, WEAPON_WIDTH_LVL0    
-    ld [wWeaponWidth], a        ; Start with Level 0 (Single Shot)
+    ld [wWeaponWidth], a
 
     ld a, WEAPON_BASE_RANGE
-    ld [wPlayerAttackRange], a  ; Initialize dynamic range variable
+    ld [wPlayerAttackRange], a    ; Initialize dynamic range
 
     ld a, WEAPON_COOLDOWN
-    ld [wPlayerAttackCooldown], a ; Initialize dynamic cooldown variable
+    ld [wPlayerAttackCooldown], a
 
     ret
 
@@ -27,75 +24,69 @@ init_weapon:
 
 update_weapon:
 ; ======================================================================================================    
-; FUNCTION: Weapon Logic Loop
-; DESCRIPTION: Handles Cooldowns, Activation, and Movement of the projectile.
-; ======================================================================================================    
     
-    ; --- 1. Check State ---
+    ; --- Check Weapon ---------------------------------------------------------------------------------
     ld a, [wWeaponActive]
     and a
-    jr nz, .update_wave_logic   ; If Active -> Move the Wave
+    jr nz, .update_wave_logic
 
-    ; --- 2. Cooldown Logic (Idle) ---
+    ; --- Weapon Cooldown Loop ---
     ld a, [wWeaponCooldown]
     or a
-    jr z, .start_attack         ; If Cooldown is 0 -> Fire!
-    
-    dec a                       ; Else -> Decrease Timer
+    jr z, .start_attack
+    dec a
     ld [wWeaponCooldown], a
     ret
 
-    ; --- 3. Activation Logic ---
+    ; --- Activate Weapon ---
 .start_attack:
     ld a, 1
-    ld [wWeaponActive], a       ; Set Flag: Weapon is Active
+    ld [wWeaponActive], a       ; Activate weapon
     
-    ; --- Auto-Aim Configuration ---
-    ; Find the closest enemy to determine attack direction
-    call GetNearestEnemyDir     ; Returns best direction in A
-    ld [wWeaponBaseDir], a      ; Save as Base Direction
+    ; --- Attack Config ---
+    call GetNearestEnemyDir    ; Config: Auto-Aim
+    ; ld a, [wPlayerDir]          ; Config: Attack in facing direction
+    ld [wWeaponBaseDir], a      ; Set attack direction
     
-    ; Setup Initial Distance
-    ld a, 8                     ; Start 8 pixels away from player center
+    ld a, 8                     ; Weapon start distance offset
     ld [wWeaponStep], a      
     ret
 
 
-    ; --- 4. Wave Movement Logic (Active) --------------------------------------------------------------     
+    ; --- Update Wave ----------------------------------------------------------------------------------     
 .update_wave_logic:
 
-    ; --- Animation Timer (Slow down visual speed) ---
-    ld a, [wWeaponTimer]    
+    ; --- Animation Speed Logic ---
+    ld a, [wWeaponTimer]    ; This dictates how fast the wave moves visually
     and a
-    jr z, .move_step        ; If Timer 0 -> Move Pixel
-    dec a                   
-    ld [wWeaponTimer], a    ; Else -> Wait
+    jr z, .move_step        ; If 0, move
+
+    dec a                   ; Else, decrement Timer   
+    ld [wWeaponTimer], a
     ret                     
 
 .move_step:
-    ; Reset Timer
-    ld a, WEAPON_ANIM_DELAY 
+    ld a, WEAPON_ANIM_DELAY ; Reset the Animation Timer
     ld [wWeaponTimer], a
 
-    ; Move Wave Forward
+
     ld a, [wWeaponStep]     
-    add WEAPON_WAVE_SPEED       ; Move X pixels outwards
+    add WEAPON_WAVE_SPEED    
     ld [wWeaponStep], a
     
-    ; --- Range Check (Dynamic) ---
-    ld hl, wPlayerAttackRange   ; Load Max Range from RAM
-    cp [hl]                     ; Compare Current Step vs Max Range
-    jr nc, .end_attack          ; If Step >= Max -> Stop Attack
+    ; --- Use Variable instead of Constant ---
+    ld hl, wPlayerAttackRange   ; Need to load address
+    cp [hl]                     ; Compare Step with Range Variable
+    jr nc, .end_attack       
     
     ret
 
 .end_attack:
-    ; Deactivate Weapon
     xor a
     ld [wWeaponActive], a
 
-    ; Reset Cooldown using Dynamic Stat
-    ld a, [wPlayerAttackCooldown]   ; Load current cooldown stat (affected by upgrades)
+    ; --- Use Variable instead of Constant ---
+    ld a, [wPlayerAttackCooldown]   ; Load dynamic stat
     ld [wWeaponCooldown], a         ; Set runtime timer
     ret
 
@@ -103,49 +94,37 @@ update_weapon:
 
 draw_weapon:
 ; ======================================================================================================    
-; FUNCTION: Render Weapon Sprites
-; DESCRIPTION: Calculates OAM positions for the weapon wave. 
-;              Handles Multi-Shot (Width Levels) by drawing additional sprites.
-; ======================================================================================================    
     ld a, [wWeaponActive]
     and a
-    jp z, .hide_weapon       ; If not active, hide sprites
+    jp z, .hide_weapon       ; Hide weapon if not active
 
     ld a, [wWeaponBaseDir]
     ld b, a                  ; B = Base Direction
     
-    ; Start writing to Shadow OAM at Sprite Index 20
-    ; (Sprites 0-19 are usually Player/Enemies)
+    ; Start OAM writing at Sprite #20
     ld hl, _OAMRAM + (20 * 4) 
 
     ; --- WAVE 1: CENTER (Always drawn) ---
     ld a, b                  
     call draw_single_wave
     
-    ; --- MULTI-SHOT LOGIC ---
-    ; Based on [wWeaponWidth], we draw extra waves at neighboring angles.
-    ; Level 1: +1 Dir
-    ; Level 2: -1 Dir
-    ; Level 3: +2 Dir
-    ; ...etc
-
     ; --- CHECK LEVEL 1 (+1 Direction) ---
     ld a, [wWeaponWidth]
     and a
-    jr z, .done              ; If Level 0, stop here
+    jr z, .done              ; If Level 0, done
 
-    ; Calculate Dir + 1 (e.g., Right(0) -> RightUp(1))
+    ; Draw Dir + 1 (e.g. Right -> RightUp)
     ld a, b
     inc a
-    and 7                    ; Wrap 0-7
+    and 7
     call draw_single_wave
 
     ; --- CHECK LEVEL 2 (-1 Direction) ---
     ld a, [wWeaponWidth]
     cp 2
-    jr c, .done
+    jr c, .done              ; If Level < 2, done
 
-    ; Calculate Dir - 1
+    ; Draw Dir - 1 (e.g. Right -> RightDown)
     ld a, b
     dec a
     and 7
@@ -154,8 +133,9 @@ draw_weapon:
     ; --- CHECK LEVEL 3 (+2 Direction) ---
     ld a, [wWeaponWidth]
     cp 3
-    jr c, .done
+    jr c, .done              ; If Level < 3, done
 
+    ; Draw Dir + 2 (e.g. Right -> Up)
     ld a, b
     add 2
     and 7
@@ -164,8 +144,9 @@ draw_weapon:
     ; --- CHECK LEVEL 4 (-2 Direction) ---
     ld a, [wWeaponWidth]
     cp 4
-    jr c, .done
+    jr c, .done              ; If Level < 4, done
 
+    ; Draw Dir - 2 (e.g. Right -> Down)
     ld a, b
     sub 2
     and 7
@@ -191,7 +172,7 @@ draw_weapon:
     and 7
     call draw_single_wave
 
-    ; --- CHECK LEVEL 7 (+4 Direction / Rear Shot) ---
+    ; --- CHECK LEVEL 7 (+4 Direction / Opposite) ---
     ld a, [wWeaponWidth]
     cp 7
     jr c, .done
@@ -202,34 +183,35 @@ draw_weapon:
     call draw_single_wave
 
 .done:
-    ; --- Update Sprite Count ---
-    ; Calculate how many sprites were actually used.
-    ; Math: (EndPtr - StartPtr) / 4 bytes per sprite
+    ; --- Calculate Sprite Count ---
+    ; HL points to next free slot. Start was _OAMRAM + 80.
+    ; Count = (HL - (_OAMRAM + 80)) / 4
+    
     push hl
-    ld de, -(_OAMRAM + 80) ; 80 = 20 * 4 (Start Offset)
-    add hl, de             ; HL = Total Bytes Used
+    ld de, -(_OAMRAM + 80)
+    add hl, de          ; HL = Byte Offset
     srl h
-    rr l                   ; / 2
+    rr l                ; / 2
     srl h
-    rr l                   ; / 4
+    rr l                ; / 4
     ld a, l
-    ld [wWeaponSpriteCount], a ; Save count for Collision Check
+    ld [wWeaponSpriteCount], a
     pop hl
     
     ret
 
     ; --- HIDE LOGIC ---
-    ; Clear the OAM slots so old sprites don't get stuck on screen
+    ; Delete OAM Slots of weapon
 .hide_weapon:
     xor a
-    ld [wWeaponSpriteCount], a  ; 0 Active Sprites
+    ld [wWeaponSpriteCount], a  ; Reset count
     
-    ld hl, _OAMRAM + (20 * 4)   ; Start at sprite 20
-    ld b, 20                    ; Clear 20 slots (Safety Buffer)
+    ld hl, _OAMRAM + (20 * 4) ; Start at sprite 20
+    ld b, 20                  ; Delete 20 sprites (safety buffer)
     xor a
 
 .clear_loop:
-    ld [hli], a               ; Set Y=0 (Hidden)
+    ld [hli], a               ; Y = 0 (hidden)
     inc hl                    ; Skip X
     inc hl                    ; Skip Tile
     inc hl                    ; Skip Attr
@@ -239,143 +221,150 @@ draw_weapon:
 
 
 
-; ======================================================================================================
-; HELPER: Draw Single Wave Sprite
-; ======================================================================================================
+; Helper: Draw Single Wave Sprite
 ; Input: A = Direction (0-7), HL = OAM Pointer
-; Returns: HL points to the NEXT free OAM slot
+; Returns: HL updated to next free OAM slot
+; UPDATED: No longer loops for width, just draws one sprite at calculated pos
 draw_single_wave:
+; ======================================================================================================    
     ld [wTemp], a       ; Save Direction globally
-    push bc             ; Save Context
+    push bc             ; Save Context (Caller BC - Base Dir)
+    
+    ; We need to preserve HL (OAM Ptr) because we use HL for math below
     push hl             ; Save OAM Pointer
     
 
-    ; --- 1. Calculate Offsets -------------------------------------------------------------------------
+    ; --- 1. Calculate Center Position -----------------------------------------------------------------
     ld e, a
     ld d, 0
     ld hl, WaveDirTable
     add hl, de
     add hl, de
-    ld a, [hli] ; Y Factor (-1, 0, 1)
+    ld a, [hli] ; Y Fac
     ld d, a
-    ld a, [hl]  ; X Factor (-1, 0, 1)
+    ld a, [hl]  ; X Fac
     ld e, a
     
-    ; --- 2. Calculate Distance (Diagonal Correction) ---
+; Scale Dist based on wWeaponStep
     ld a, [wWeaponStep]
     ld c, a
-    
-    ; Check if direction is odd (1, 3, 5, 7 = Diagonals)
     ld a, [wTemp]
     bit 0, a
-    jr z, .math_real    ; If Even (Horizontal/Vertical), skip correction
+    jr z, .math_real
     
-    ; --- DIAGONAL CORRECTION (GOLDEN RATIO) ---
-    ; Moving diagonally requires X/Y to be smaller to form a perfect circle.
-    ; Factor: ~0.707 (1/sqrt(2)).
-    ; Approximation: 11/16 (0.6875) is very close and fast to calculate.
-    ; Math: Dist = Dist - (Dist/4 + Dist/16)
+    ; --- DIAGONAL CORRECTION (v4: THE GOLDEN RATIO) ---
+    ; Problem: 0.625 (5/8) was too short, causing visual bunching ("thicker").
+    ; Problem: 0.75 (3/4) was too long.
+    ; Solution: 11/16 (0.6875).
+    ; Math: Result = C - (C/4 + C/16)
+    ; Visual: 0.6875 * 1.41 ~= 0.97 (Almost perfect circular movement)
     
     ld a, c
     srl a
     srl a       ; A = C / 4
-    ld b, a     
+    ld b, a     ; Save C/4
     
     srl a
     srl a       ; A = C / 16
     
-    add b       ; A = 5/16
+    add b       ; A = (C/16) + (C/4) = 5/16 Total Reduction
     ld b, a
     
     ld a, c
-    sub b       ; A = C - 5/16 = 11/16
-    ld c, a     ; C is corrected distance
+    sub b       ; A = C - 5/16 = 11/16 (0.6875)
+    ld c, a     ; C is now corrected
     
 .math_real:
-    ; --- 3. Final Position Calculation ---
-    ; Y = PlayerY + (FactorY * Dist)
+    ; Calc Center Y
     ld a, d
     call ApplyFactorToDist 
     add PLAYER_RENDER_Y
-    ld b, a ; Result Y
+    ld b, a ; Center Y
     
-    ; X = PlayerX + (FactorX * Dist)
+    ; Calc Center X
     ld a, e
     call ApplyFactorToDist 
     add PLAYER_RENDER_X
-    ld c, a ; Result X
+    ld c, a ; Center X
     
-    ; --- 4. Tile Selection ---
+; Get Base Tile/Attr
     ld a, [wTemp]
     ld e, a
     ld d, 0
     ld hl, WaveStyleTable
     add hl, de
     add hl, de
-    ld a, [hli] ; Get Base Tile Offset (H/V/D)
+    ld a, [hli] ; Tile Offset from Table (0, 1, or 2)
     
-    add WEAPON_TILE_BASE  ; Add to Global Base ID
-    ld d, a     ; Final Tile ID
-    
-    ld a, [hl]  ; Get Attributes (Flip Flags)
+    ; --- CHANGE HERE: Add the Global Base Weapon Tile ID ---
+    add WEAPON_TILE_BASE  ; <--- Make sure this constant exists!
+    ; -----------------------------------------------------
+
+    ld d, a     ; D = Final Tile ID
+    ld a, [hl]  ; Attr
     ld e, a
     
 
-    ; --- 5. Write to OAM ---
-    pop hl      ; Restore OAM Pointer
+    ; --- 2. Draw Sprite to OAM -----------------------------------------------------
+    pop hl      ; Restore OAM Pointer (Now we are ready to write)
     
     call WriteSpriteToOAM
-    ; HL is now incremented by 4
+    ; HL is now updated (Next Sprite slot)
+
+    ; Removed: Wings Loop (Since we handle width by calling this function multiple times)
     
     pop bc      ; Restore Context
     ret
 
 
+; Removed: WriteWingSprite_Helper (Not needed anymore)
+
+
 ApplyFactorToDist:
 ; ======================================================================================================    
-; Helper to multiply Distance (C) by Factor (A: -1, 0, 1)
     and a
-    jr z, .ret_zero     ; If Factor 0 -> Return 0
+    jr z, .ret_zero
     bit 7, a
-    jr nz, .ret_neg     ; If Factor -1 -> Return -C
-    ld a, c             ; If Factor 1 -> Return C
+    jr nz, .ret_neg
+    ld a, c
     ret
 
 .ret_neg:
     ld a, c
     cpl
-    inc a               ; Negate C (Two's complement)
+    inc a
     ret
 
 .ret_zero:
     xor a
     ret
 
+; Removed: ApplyFactorE (Not needed anymore)
+
 
 WriteSpriteToOAM:
 ; ======================================================================================================    
-; Safely writes one sprite to [HL]. Prevents overflow beyond 40 sprites.
     ld a, l
     cp 160
-    ret nc      ; Safety: Stop if we exceed 160 bytes (40 sprites)
+    ret nc      
 
     ld a, b
     ld [hli], a ; Y
     ld a, c
     ld [hli], a ; X
     ld a, d
-    ld [hli], a ; Tile ID
+    ld [hli], a ; Tile
     ld a, e
-    ld [hli], a ; Attributes
+    ld [hli], a ; Attr
     ret
+
 
 
 
 ; --- LOOKUP TABLES ------------------------------------------------------------------------------------
 
 WaveDirTable:
-; Maps Direction ID (0-7) to X/Y Multipliers
-; Y, X
+; ======================================================================================================    
     db  0,  1   ; 0 Right
     db -1,  1   ; 1 RightUp
     db -1,  0   ; 2 Up
@@ -386,78 +375,107 @@ WaveDirTable:
     db  1,  1   ; 7 RightDown
 
 
+
 WaveStyleTable:
-; Maps Direction ID (0-7) to Tile Style and Flip Flags
-; Format: db TILE_OFFSET, FLAGS
-    db  1,  0                       ; 0: Right      (Vertical)
-    db  2,  0                       ; 1: RightUp    (Diagonal)
-    db  0,  0                       ; 2: Up         (Horizontal)
-    db  2,  OAMF_XFLIP              ; 3: LeftUp     (Diag X-Flip)
-    db  1,  OAMF_XFLIP              ; 4: Left       (Vert X-Flip)
-    db  2,  OAMF_XFLIP | OAMF_YFLIP ; 5: LeftDown   (Diag XY-Flip)
-    db  0,  OAMF_YFLIP              ; 6: Down       (Horiz Y-Flip)
-    db  2,  OAMF_YFLIP              ; 7: RightDown  (Diag Y-Flip)
+; ======================================================================================================
+; Format: db TILE_ID_OFFSET, ATTRIBUTE_FLAGS
+; Logic: We map the 8 directions to your 3 Tiles (H, V, D) using mirroring.
+
+    ; --- 0: RIGHT (Move >) ---
+    ; Use Vertical Tile. 
+    ; Original is '('. We want ')'. -> X-Flip.
+    db  1,  0
+    
+    ; --- 1: RIGHT-UP (Move /) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. We want '/'. -> Y-Flip (or X-Flip).
+    db  2,  0
+    
+    ; --- 2: UP (Move ^) ---
+    ; Use Horizontal Tile.
+    ; Original is 'n' (Arch up). Perfect. -> No Flip.
+    db  0,  0
+    
+    ; --- 3: LEFT-UP (Move \) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. Perfect. -> No Flip.
+    db  2,  OAMF_XFLIP
+    
+    ; --- 4: LEFT (Move <) ---
+    ; Use Vertical Tile.
+    ; Original is '('. Perfect. -> No Flip.
+    db  1,  OAMF_XFLIP
+    
+    ; --- 5: LEFT-DOWN (Move /) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. We want '/'. -> X-Flip.
+    db  2,  OAMF_XFLIP | OAMF_YFLIP
+    
+    ; --- 6: DOWN (Move v) ---
+    ; Use Horizontal Tile.
+    ; Original is 'n'. We want 'u'. -> Y-Flip.
+    db  0,  OAMF_YFLIP
+    
+    ; --- 7: RIGHT-DOWN (Move \) ---
+    ; Use Diagonal Tile.
+    ; Original is '\'. Perfect. -> No Flip (or X+Y for 180 deg, but looks same).
+    db  2,  OAMF_YFLIP
 
 
 
 check_visual_collision:
 ; ======================================================================================================    
-; FUNCTION: Collision Detection (Weapon vs Enemies)
-; PERFORMANCE OPTIMIZED: Uses "Broad Phase" check first to avoid heavy math.
-; ======================================================================================================    
     ld a, [wWeaponActive]
     and a
-    ret z               ; Skip if weapon is idle
+    ret z
 
     ld b, ENEMY_COUNT
     ld hl, wEnemyData
-    ld de, _OAMRAM + 4  ; Ptr to Enemy Screen Coordinates (Updated by update_enemies)
+    ld de, _OAMRAM + 4 
 
 .enemy_loop:
-    push bc             ; Save Counter
+    push bc             
 
-    ; --- 1. STATUS CHECK ---
-    ; Is Enemy Dead or Invincible?
+    ; --- 1. Check HP (Status) ---
     push hl
     ld bc, OFF_ENEMY_CURRENT_HP 
     add hl, bc
     ld a, [hl]
     pop hl
     
-    or a                ; HP == 0?
-    jp z, .next_enemy   ; Skip dead enemies
+    or a                ; Check if HP == 0 (Dead) (compare a with a -> sets Z if 0 (faster than cp 0))
+    jp z, .next_enemy   ; Wenn tot, ignorieren
 
+    ; --- Check Invincibility (iFrame) ---
     push hl
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc
     ld a, [hl]
     pop hl
 
-    or a                ; InvTimer > 0?
-    jp nz, .next_enemy  ; Skip invincible enemies
+    or a                ; Check if Timer > 0
+    jp nz, .next_enemy  ; Enemy is invincible -> ignore hit!
 
 
-    ; --- 2. BROAD PHASE CHECK (The Optimization) ---
-    ; Before checking if a bullet hits the enemy (complex),
-    ; we check if the enemy is even *close* to the player.
-    ; If enemy is > 45 pixels away, the weapon CANNOT hit it.
+    ; --- 2. BROAD PHASE CHECK (Range Optimization) ---
+    ; Only check detailed collision if enemy is close to player
+    ; Player is always at PLAYER_RENDER_Y/X (84, 84)
+    ; Max Weapon Range is ~30-40 pixels
     
-    ; Check Y Distance
     ld a, [de]          ; Load Enemy Screen Y
-    sub PLAYER_RENDER_Y ; Compare to Player Screen Y (84)
-    bit 7, a            
+    sub PLAYER_RENDER_Y
+    bit 7, a            ; Check sign (abs)
     jr z, .y_pos
-    cpl                 ; Abs()
+    cpl
     inc a
 
 .y_pos:
-    cp 45               ; Threshold: 45 Pixels
-    jp nc, .next_enemy  ; If too far, SKIP complex checks
+    cp 45               ; Safe Range (MaxDist 25 + Width + Buffer)
+    jp nc, .next_enemy  ; Too far Y -> Skip
     
-    ; Check X Distance
     inc de
     ld a, [de]          ; Load Enemy Screen X
-    dec de              ; Restore DE pointer
+    dec de              ; Restore DE to Y
     
     sub PLAYER_RENDER_X
     bit 7, a
@@ -466,95 +484,95 @@ check_visual_collision:
     inc a
 
 .x_pos:
-    cp 45               
-    jp nc, .next_enemy  
+    cp 45               ; Safe Range
+    jp nc, .next_enemy  ; Too far X -> Skip
 
 
-    ; --- 3. NARROW PHASE CHECK (Detailed) ---
-    ; Enemy is close. Now check if any specific weapon sprite overlaps this enemy.
-    ld a, [de]          ; Enemy Y
+    ; --- 3. Check OAM Overlap (Detailed) ---
+    ld a, [de]          
     and a
-    jp z, .next_enemy   ; Safety Check (Y=0 means hidden)
-    ld b, a             ; B = Enemy Y
+    jp z, .next_enemy   
+    ld b, a             
     
     inc de
-    ld a, [de]          ; Enemy X
-    ld c, a             ; C = Enemy X
+    ld a, [de]          
+    ld c, a             
     dec de              
 
     push hl             
     push de             
 
-    ; Call helper to scan OAM
     call scan_for_weapon_hit
-    ld b, a             ; Result: 1 = Hit, 0 = Miss
+    ld b, a
 
     pop de              
     pop hl              
 
     ld a, b             
     and a
-    jp z, .next_enemy   ; No Hit -> Next
+    jp z, .next_enemy   ; Kein Treffer -> Weiter
 
 
-    ; --- 4. HIT HANDLING ---
-    
-    ; A) Apply Damage
+    ; --- HIT ------------------------------------------------------------------------------------------
+
+    ; 1. Apply Damage
     push hl
     ld bc, OFF_ENEMY_CURRENT_HP
     add hl, bc
 
-    push hl                 
-    ld hl, wPlayerDamage    ; Load Player Damage Stat
-    ld b, [hl]              
-    pop hl                  
+    ; --- Use Variable Damage ---
+    push hl                 ; Save pointer to HP
+    ld hl, wPlayerDamage    ; Load address of Damage var
+    ld b, [hl]              ; Load Damage value into B
+    pop hl                  ; Restore pointer to HP
     
-    ld a, [hl]              ; Current HP
-    sub b                   ; HP - Damage
+    ld a, [hl]              ; Load Current Enemy HP
+    sub b                   ; Subtract Player Damage
 
     jr nc, .no_underflow
-    xor a                   ; Clamp at 0
+    xor a               ; If Carry (Underflow), set to 0 (Saturation)
     
 .no_underflow:
-    ld [hl], a              ; Save new HP
+    ld [hl], a          ; Store new HP
     pop hl
 
-    ; B) Handle Survival or Death
-    or a                
+    ; --- Set Invincibility Timer ---
+    ; If enemy is still alive, give him iFrames so the wave doesn't hit him 60x per second
+    or a                ; Check if HP == 0
     jr z, .is_dead
     
-    ; SURVIVED: Give iFrames
     push hl
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc
-    ld a, ENEMY_HIT_FRAMES  ; e.g. 10 Frames
+    ld a, ENEMY_HIT_FRAMES  ; 10 Frames
     ld [hl], a
     pop hl
-    jp .next_enemy          ; Continue loop
+    jp .next_enemy      ; Weiter zum nächsten Gegner
 
 .is_dead:
-    ; DIED: Play Sound
     push hl
     push bc
     push de             
     ld a, SFX_KILL_ENEMY
-    call play_sfx
+    call request_sfx
     pop de
     pop bc
     pop hl 
 
     push hl
 
-    ; C) Grant XP
+    ; --- 1. ADD XP ---
     ld hl, wPlayerXP
     ld a, [hl]
     add ENEMY_XP_VAL
     ld [hli], a         ; Store Low
     ld a, [hl]
     adc 0
-    ld [hl], a          ; Store High
+    ld [hl], a          ; Store High (HL is now wPlayerXP+1)
 
-    ; D) Check Level Up (Pending)
+    ; --- 2. CHECK LEVEL UP (Visual Only) ---
+    ; Compare wPlayerXP vs wPlayerXPGoal (16-bit)
+    
     ld a, [wPlayerXPGoal+1]
     ld b, a
     ld a, [hl]          ; XP High
@@ -564,38 +582,44 @@ check_visual_collision:
 
     ld a, [wPlayerXPGoal]
     ld b, a
-    ld a, [wPlayerXP]   ; XP Low
+    ld a, [wPlayerXP]   ; Reload XP Low
     cp b
     jr c, .restore_and_skip_trigger
 
-    ; Trigger Visual Timer for Level Up screen
+    ; --- 3. TRIGGER DELAY TIMER ---
 .trigger_timer:
+    ; Check if already triggered
     ld a, [wLevelUpTimer]
     and a
     jr nz, .restore_and_skip_trigger
 
-    ld a, 60            ; Delay 1 second
+    ; Set Delay (60 Frames = 1 Second)
+    ld a, 60
     ld [wLevelUpTimer], a
+
+    ; NOTE: We do NOT reset XP here. We do NOT evolve here.
     
 .restore_and_skip_trigger:
-    pop hl              ; Restore Enemy Ptr
+    pop hl              ; RESTORE ENEMY POINTER (Important!)
 
 
-    ; E) Fitness Logic (Genetic Algorithm)
-    ; Save fitness data for next generation
+    ; --- SAVE FITNESS OF DYING ENEMY ------------------------------------------------------------------
+    ; HL now correctly points to the Enemy Start again
     
-    push hl ; Save HP Ptr
+    push hl ; Save HP Ptr for later (Respawn Logic)
     push bc ; Save Loop Counter
     push de ; Save OAM Ptr
 
+    ; DE = Enemy Start (Copy HL)
     ld d, h
     ld e, l
 
-    ; Calculate Genome Address
-    ld bc, OFF_ENEMY_GENOME_INDEX 
+    ; 1. Get Genome Index (Offset 8)
+    ld bc, OFF_ENEMY_GENOME_INDEX ; Should be 8
     add hl, bc
-    ld a, [hl]      ; Genome Index
+    ld a, [hl]      ; A = Genome Index
 
+    ; 2. Calculate Genome Address: GENOME_BASE + (A * 11)
     ld l, a
     ld h, 0
     ld b, h
@@ -604,30 +628,32 @@ check_visual_collision:
     add hl, hl      ; x4
     add hl, bc      ; x5
     add hl, hl      ; x10
-    add hl, bc      ; x11 (Struct Size)
+    add hl, bc      ; x11
     ld bc, GENOME_BASE
-    add hl, bc      ; HL = Genome RAM Address
+    add hl, bc      ; HL = Genome Pointer
 
-    ; Check Max Fitness Count
-    push hl
+    ; 3. Check Fitness Count Limit
+    push hl         ; Save Genome Pointer
     ld bc, OFF_GENOME_FITNESS_COUNT
     add hl, bc
     ld a, [hl]
     cp GENOME_FITNESS_MAX_COUNT
-    jr nc, .skip_fitness_save
+    jr nc, .skip_fitness_save ; If full, skip saving
     
-    inc [hl]        ; Count++
-    pop hl          
+    ; Increment Count
+    inc [hl]
+    pop hl          ; Restore Genome Pointer (Base)
 
-    ; Add Fitness Value to Sum
-    push hl
+    ; 4. Get Enemy Fitness (from DE + 18)
+    push hl         ; Save Genome Ptr
     ld hl, OFF_ENEMY_FIT
     add hl, de
-    ld a, [hli]     ; Load Enemy Fitness (Low)
+    ld a, [hli]     ; Low
     ld b, a
-    ld c, [hl]      ; Load Enemy Fitness (High)
-    pop hl
+    ld c, [hl]      ; High
+    pop hl          ; Restore Genome Ptr
 
+    ; 5. Add to Sum
     ld de, OFF_GENOME_FITNESS_SUM
     add hl, de
     ld a, [hl]
@@ -643,78 +669,79 @@ check_visual_collision:
     pop hl
 
 .restore_pointer:
-    pop de  
-    pop bc  
-    pop hl  
+    pop de  ; Restore OAM Ptr
+    pop bc  ; Restore Loop Counter
+    pop hl  ; Restore Enemy Start Ptr
     
-    ; F) Despawn Enemy
+.skip_level_up:
+    ; 3. If HP == 0 -> Hide Sprite + set respawn timer
     xor a
-    ld [de], a          ; Hide Sprite from Screen
+    ld [de], a          ; Hide from OAM
 
-    ; Start Respawn Timer
-    push hl             
+    ; --- Init Respawn Timer ---
+    ; HL points to Enemy Start here
+    push hl             ; Save HL (Start) needed for next_enemy math
     ld bc, OFF_ENEMY_STATE
-    add hl, bc          
+    add hl, bc          ; Go to Offset 7
     ld a, ENEMY_RESPAWN_DELAY
-    ld [hl], a          
-    pop hl              
+    ld [hl], a          ; Set timer
+    pop hl              ; Restore HL (Start)
 
 
 .next_enemy:
     ld bc, ENEMY_STRUCT_SIZE
-    add hl, bc          ; Move Logic Pointer to next enemy
+    add hl, bc          
     
     inc de
     inc de
     inc de
-    inc de              ; Move Screen Pointer to next enemy
+    inc de              
     
-    pop bc              ; Restore Loop Counter
+    pop bc              
     dec b
     jp nz, .enemy_loop
     ret
 
 
 scan_for_weapon_hit:
-; ======================================================================================================    
-; FUNCTION: Scans all active weapon sprites for overlap with target B,C (Y,X)
-; ======================================================================================================    
-    ld hl, _OAMRAM + (20 * 4)   ; Weapon OAM Start
+    ld hl, _OAMRAM + (20 * 4) 
     
-    ld a, [wWeaponSpriteCount]  ; Check how many sprites are active
+    ; Optimization: Use calculated sprite count
+    ld a, [wWeaponSpriteCount]
     and a
-    ret z               ; 0 sprites -> Return Miss
+    ret z               ; If 0 sprites, no hit possible
     
     ld e, a             ; Loop Counter
 
 .search_loop:
     inc hl
-    inc hl              ; Skip to Tile ID
-    ld a, [hl]          ; Load ID
+    inc hl              ; Point to Tile ID
+    ld a, [hl]
     dec hl
-    dec hl              ; Back to Y
+    dec hl              ; Point back to Y
 
-    ; Filter: Only check valid weapon tiles
+    ; Check logic seems fine here (filtering by ID)
     cp 30 
     jr c, .next_candidate
     cp 40
     jr nc, .next_candidate
     
-    ; Check Y Collision
-    ld a, [hli]       ; Load Y, Inc to X
-    sub b             ; SpriteY - EnemyY
+    jr .check_dist
+
+.check_dist:
+    ld a, [hli]       ; Load Y and Inc HL -> Point to X
+    sub b             
     bit 7, a
     jr z, .pos_y
     cpl
     inc a
 
 .pos_y:
-    cp HIT_DIST       ; e.g. 8 pixels
-    jr nc, .miss_candidate_x 
+    cp HIT_DIST
+    jr nc, .miss_candidate_x ; Jump if Y missed
 
-    ; Check X Collision
-    ld a, [hl]        ; Load X
-    sub c             ; SpriteX - EnemyX
+    ld a, [hl]        ; Load X (HL is already at X)
+    sub c             
     bit 7, a
     jr z, .pos_x
     cpl
@@ -722,9 +749,9 @@ scan_for_weapon_hit:
 
 .pos_x:
     cp HIT_DIST
-    jr nc, .miss_candidate_x 
+    jr nc, .miss_candidate_x ; Jump if X missed
 
-    ; HIT!
+    ; HIT DETECTED
     ld a, 1
     
     push af             
@@ -732,7 +759,7 @@ scan_for_weapon_hit:
     push de
     push hl
     ld a, SFX_HIT_ENEMY 
-    call play_sfx       
+    call request_sfx     
     pop hl
     pop de
     pop bc
@@ -741,10 +768,16 @@ scan_for_weapon_hit:
     ret
 
 .miss_candidate_x:
-    dec hl  ; Re-align to Y byte
+    ; We are currently at X (Byte 1) or incremented past Y.
+    ; If we came from .pos_y, HL points to X (Byte 1).
+    ; If we came from .pos_x, HL points to X (Byte 1).
+    ; We need to align HL to the START of the NEXT sprite (Byte 4 of current -> Byte 0 of next)
+    
+    dec hl  ; Back to Byte 0 (Y) of current Sprite
             
+
 .next_candidate:
-    ; Jump 4 bytes to next sprite
+    ; Go to next sprite (+4 bytes)
     inc hl
     inc hl
     inc hl
@@ -753,7 +786,7 @@ scan_for_weapon_hit:
     dec e
     jr nz, .search_loop
     
-    xor a ; Return 0 (Miss)
+    xor a
     ret
 
 
@@ -761,137 +794,136 @@ scan_for_weapon_hit:
 
 GetNearestEnemyDir:
 ; ======================================================================================================    
-; FUNCTION: Auto-Aim Logic
-; DESCRIPTION: Scans all enemies to find the one with the smallest Manhatten distance to player.
-; RETURNS: Direction ID (0-7) in A
-; ======================================================================================================    
     ld a, [wPlayerDir]
-    ld [wTemp], a       ; Default: Face current direction
+    ld [wTemp], a       
     
     ld a, 255           
-    ld b, a             ; B = Current Minimum Distance (Init with Max)
+    ld b, a             ; B = Min Distance (Start with Max)
 
     ld hl, wEnemyData
     ld c, ENEMY_COUNT   
 
 .loop:
-    push bc             ; Save MinDist & Counter
-    push hl             ; Save Ptr
+    push bc             ; Save MinDist (B) and Counter (C)
+    push hl             ; Save Enemy Ptr
 
     ld de, OFF_ENEMY_CURRENT_HP  
     add hl, de
     ld a, [hl]                   
     or a                         
-    jp z, .next_enemy   ; Skip dead enemies
+    jp z, .next_enemy
 
-    pop hl              
-    push hl             
+    pop hl              ; Restore Enemy Ptr -> HL
+    push hl             ; Save it back
 
 
-    ; --- Distance Calculation (8-Bit Torus Math) ---
-    ; Works correctly even across screen wrapping edges.
+    ; --- 8-BIT WRAPPING MATH FOR DISTANCE -------------------------------------------------------------
+    ; We treat the world as a 256x256 Torus.
+    ; Distance = Abs(Enemy - Player) using 8-bit signed interpretation
 
-    ; Y Dist
-    ld a, [hli]         ; Load Y Low
+    ; --- Y Calculation ---
+    ld a, [hli]         ; Y Low -> HL points to Y High
     ld e, a
-    inc hl              ; Skip Y High
+    inc hl              ; Skip Y High (High byte is irrelevant for wrapping distance)
     
-    ld a, [wPlayerY]    
-    sub e               
+    ld a, [wPlayerY]    ; PlayerY Low
+    sub e               ; Player - Enemy (Signed diff)
     
-    bit 7, a            ; Abs()
+    ; Abs() on 8-bit signed
+    bit 7, a            
     jr z, .dy_pos
     cpl
     inc a
 
 .dy_pos:
-    ld e, a             ; E = Abs(dy)
+    ld e, a             ; E = Abs(dy) 8-bit
 
-    ; X Dist
-    ld a, [hli]         ; Load X Low
+    ; --- X Calculation ---
+    ; HL currently points to X Low
+    ld a, [hli]         ; X Low -> HL points to X High
     ld d, a
     
     ld a, [wPlayerX]
-    sub d               
+    sub d               ; Player - Enemy
     
-    bit 7, a            ; Abs()
+    ; Abs() on 8-bit signed
+    bit 7, a            
     jr z, .dx_pos
     cpl
     inc a
 
 .dx_pos:
-    ld d, a             ; D = Abs(dx)
+    ld d, a             ; D = Abs(dx) 8-bit
 
 
-    ; --- Compare ---
-    ld a, e             
-    add d               ; A = DistY + DistX
-    jr c, .next_enemy   ; Overflow > 255 -> Too far
+    ; --- Sum Distances (Low Bytes only) ---
+    ld a, e             ; Y Abs
+    add d               ; X Abs
+    jr c, .next_enemy   ; If carry, sum > 255. Skip.
 
+    ; --- Compare with Current Min (B) ---
     cp b                
-    jr nc, .next_enemy  ; If Dist >= MinDist -> Not closer
+    jr nc, .next_enemy  ; If A >= B, not closer.
 
-    ; Found new closest!
+    ; --- New Closest Found! ---
     ld b, a             ; Update MinDist
     
-    ; Calc Angle for this specific enemy
-    pop hl              
-    push hl             
+    ; Calc Angle (We must save B/C because CalcAngle destroys registers)
+    pop hl              ; Get EnemyPtr
+    push hl             ; Put it back
     
-    push bc             
+    push bc             ; Save Current MinDist & Counter
     call CalcAngleToEnemy
-    ld [wTemp], a       ; Store best direction so far
-    pop bc              
+    ld [wTemp], a       ; Save Direction
+    pop bc              ; Restore
     
+    ; Fall through to .next_enemy
 
 .next_enemy:
-    pop hl              
+    pop hl              ; Restore EnemyPtr
     ld de, ENEMY_STRUCT_SIZE
     add hl, de          
     
-    pop de              ; Retrieve old B/C
-    ld c, e             ; Restore Loop Counter
-    ; Keep B (MinDist) from current iteration
+    ; --- Restore Counter (C) but KEEP updated MinDist (B) ---
+    pop de              ; D = Old B, E = Old C
+    ld c, e             ; Restore C (Counter) from Stack
+    ; We ignore D (Old MinDist) and keep B (Current MinDist)
     
     dec c
     jp nz, .loop
 
-    ld a, [wTemp]       ; Return best direction
+    ld a, [wTemp]
     ret
 
 
 CalcAngleToEnemy:
 ; ======================================================================================================    
-; FUNCTION: Determine cardinal/ordinal direction to target
-; INPUT: HL = Pointer to Enemy Y Low
-; OUTPUT: A = Direction ID (0-7)
-; ======================================================================================================    
-    ; Load coordinates and calculate signed differences (dx, dy)
-    ld a, [hli]         ; Enemy Y
+    ; HL points to Enemy Struct (Byte 0)
+    ld a, [hli]         ; Y Low
     ld e, a
-    inc hl              
+    inc hl              ; Skip Y High
     
-    ld a, [wPlayerY]    
+    ld a, [wPlayerY]    ; Player Y Low
     ld c, a             
     ld a, e             
-    sub c               ; dy = Enemy - Player
-    ld e, a             
+    sub c               ; Enemy - Player
+    ld e, a             ; E = Signed dy
     
-    ld a, [hli]         ; Enemy X
+    ld a, [hli]         ; X Low
     ld c, a
     
-    ld a, [wPlayerX]    
+    ld a, [wPlayerX]    ; Player X Low
     ld d, a
     ld a, c
-    sub d               ; dx = Enemy - Player
-    ld c, a             
+    sub d               ; Enemy - Player
+    ld c, a             ; C = Signed dx
     
-    ; Calculate Absolute Values
     ld a, e
     bit 7, a
     jr z, .abs_y_done
     cpl
     inc a
+
 .abs_y_done:
     ld d, a             ; D = Abs(dy)
     
@@ -900,29 +932,25 @@ CalcAngleToEnemy:
     jr z, .abs_x_done
     cpl
     inc a
+
 .abs_x_done:
     ld h, a             ; H = Abs(dx)
 
-    ; --- Determine Angle Sector ---
-    ; If Abs(dy) > 2 * Abs(dx) -> Vertical
-    ; If Abs(dx) > 2 * Abs(dy) -> Horizontal
-    ; Else -> Diagonal
-
     ld a, h
-    add a               ; 2 * dx
+    add a               
     cp d
     jr c, .vertical     
 
     ld a, d
-    add a               ; 2 * dy
+    add a               
     cp h
     jr c, .horizontal   
 
     jr .diagonal
 
 .vertical:
-    bit 7, e            ; Check sign of dy
-    jr nz, .up          ; Negative = Up
+    bit 7, e            
+    jr nz, .up          
     ld a, DIR_DOWN
     ret
     .up:
@@ -930,8 +958,8 @@ CalcAngleToEnemy:
     ret
 
 .horizontal:
-    bit 7, c            ; Check sign of dx
-    jr nz, .left        ; Negative = Left
+    bit 7, c            
+    jr nz, .left        
     ld a, DIR_RIGHT
     ret
     .left:
@@ -939,10 +967,10 @@ CalcAngleToEnemy:
     ret
 
 .diagonal:
-    bit 7, e            ; Check Y Sign
+    bit 7, e            
     jr nz, .diag_north
     
-    bit 7, c            ; Check X Sign
+    bit 7, c            
     jr nz, .dl
     ld a, DIR_RIGHT_DOWN
     ret
@@ -958,3 +986,4 @@ CalcAngleToEnemy:
     .ul:
     ld a, DIR_LEFT_UP
     ret
+

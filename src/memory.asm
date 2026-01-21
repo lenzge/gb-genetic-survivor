@@ -44,6 +44,10 @@ wPlayerDiagCounter:     ds 1    ; Counter for player diagonal movespeed
 
 wLevelUpTimer:          ds 1    ; Timer to delay the level up screen
 
+; NEW: SFX Mailbox / Queue
+; Stores the ID of a sound effect requested by the Main Loop.
+; 0 = No Request, >0 = SFX ID to play.
+wPendingSFX:            ds 1
 wAudioSFXPriority:      ds 1    ; Timer/Flag for SFX Priority    
 wMusicActive:           ds 1    ; 1 = Play Music, 0 = Silence (SFX only)
 
