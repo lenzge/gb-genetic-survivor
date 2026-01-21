@@ -1,3 +1,4 @@
+
 INCLUDE "hardware.inc"
 INCLUDE "constants.inc"
 INCLUDE "memory.asm"
@@ -13,18 +14,25 @@ INCLUDE "weapon.asm"
 INCLUDE "title_screen_state.asm"
 INCLUDE "upgrade_state.asm"
 INCLUDE "gameplay_state.asm"
+INCLUDE "leaderboard_state.asm"
 
 
 
 
 SECTION "Header", ROM0[$0100]
 
-    jp entry_point
-    ds $150 - @, 0 ; Make room for the header
+jp entry_point
 
+    ; Fill up with 0 till $0147 
+    ds $147 - @, 0 
 
+    ; Create space for Savegame
+    db $03          ; $0147: Cartridge Type (MBC1 + RAM + BATTERY)
+    db $00          ; $0148: ROM Size (0 = 32KB, Standard)
+    db $02          ; $0149: RAM Size (2 = 8KB)
 
-SECTION "Main", ROM0[$0150]
+    ; Fill rest with 0 till $0150 
+    ds $150 - @, 0
 
 entry_point:
 ; ======================================================================================================
@@ -42,6 +50,10 @@ entry_point:
     ; The CPU can only read from HRAM (High RAM) during DMA
     ; **Look up Wiki for more Info**
     call InitDMA
+
+    ; --- Highscore Memory Init ---
+    ; Check if SRAM is valid, otherwise format it
+    call init_highscore_memory
 
     call init_audio
 
@@ -76,8 +88,11 @@ main_loop:
     cp STATE_UPGRADE_SCREEN
     jr z, .run_upgrade_state
 
-    ;cp STATE_CREDITS_SCREEN    ; TODO: implement
-    ;jr z, .run_credits_state
+    cp STATE_NAME_ENTRY
+    jr z, .run_name_entry_state
+
+    cp STATE_LEADERBOARD
+    jr z, .run_leaderboard_state
 
     jr main_loop                ; Fallback
 
@@ -98,4 +113,14 @@ main_loop:
     ; --- RUN: Upgrade State -------------------------------------------------------------------------------
     .run_upgrade_state:
     call update_upgrade_state
+    jr main_loop
+
+    ; --- RUN: Name Entry State ----------------------------------------------------------------------------
+    .run_name_entry_state:
+    call update_name_entry
+    jr main_loop
+
+    ; --- RUN: Leaderboard State ---------------------------------------------------------------------------
+    .run_leaderboard_state:
+    call update_leaderboard
     jr main_loop

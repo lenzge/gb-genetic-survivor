@@ -1,4 +1,3 @@
-
 INCLUDE "hUGEDriver.asm"
 INCLUDE "title_screen_song.asm"
 INCLUDE "gameplay_song.asm"
@@ -139,12 +138,12 @@ stop_music:
     xor a
     ld [wMusicActive], a        ; Set flag to 0
     
-    ; --- MUTE CHANNELS (Volume 0) ---
-    ; We effectively cut the sound by setting the Envelope to 0.
-    ; CRITICAL FIX: We do NOT write to NRx4 (Trigger) anymore!
-    ; Writing $80 to NRx4 caused the "whistle" because it restarted the channel 
-    ; with leftover frequencies.
+    ; --- Clear PAUSE TIMER ---
+    ; If we don't do this, a pending "Hit-Stop" timer will resume the music
+    ; automatically a few frames after we stopped it!
+    ld [wAudioPauseTimer], a
     
+    ; --- MUTE CHANNELS (Volume 0) ---
     ; CH1 (Square)
     ldh [rNR12], a      ; Vol 0
     

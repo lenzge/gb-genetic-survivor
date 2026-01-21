@@ -5,3 +5,4 @@
 Makefile
 src/main.gb
 src/main.o
+src/main.sav

@@ -454,48 +454,16 @@ check_player_collision:
 
     ; --- GAME OVER LOGIC ---
 .game_over:
-    ; 1. Clean up Stack (Since we come from loops)
-    ; We are deeply nested: loop -> check_player_collision -> .game_over
-    pop hl
-    pop bc
+    ; 1. Clean up Stack from the loop
+    pop hl  ; Pop Enemy Pointer
+    pop bc  ; Pop Loop Counter
 
-    ; --- PLAY GAME OVER SOUND ---
-    ld a, SFX_GAME_OVER
-    call play_sfx
+    ; 2. Ensure HP is exactly 0
+    xor a
+    ld [wPlayerHP], a
     
-    ; 2. CLEAR OAM COMPLETELY (Important!)
-    ; We overwrite all 40 sprites with 0 so no "ghosts" remain in the title screen
-    ld hl, _OAMRAM
-    ld b, 160           ; 40 Sprites * 4 Bytes = 160 Bytes
-    xor a               ; A = 0
-
-.clear_oam_loop:
-    ld [hli], a         ; Write 0 and increment HL
-    dec b
-    jr nz, .clear_oam_loop
-
-    ; 3. Change State
-    ld a, STATE_TITLE_SCREEN
-    ld [wGameState], a
-
-    ; 4. START TITLE MUSIC 
-    call load_title_music
-
-    ; 4. FIX: Initialize Title Screen!
-    ; This loads the "PRESS START" tiles and clears the map
-    call init_title_screen 
-
-    ; 5. ABORT THE FRAME (Stack Trick)
-    ; If we just 'ret' now, we would land back in 'update_gameplay_state'.
-    ; It would try to continue (draw enemies etc.), but we just cleared VRAM.
-    ; This would cause glitches.
-    ;
-    ; The Stack currently looks like this:
-    ; [Return Address to update_gameplay_state]
-    ; [Return Address to main_loop]
-    ;
-    ; We pop the top address so the next 'ret' takes us
-    ; directly to 'main_loop'.
-    pop hl  ; Discard return address to update_gameplay_state
-
-    ret     ; Now jumps directly back to main.asm -> main_loop
+    ; The stack currently has Return Address to update_gameplay_state
+    ; We POP it, so the next RET takes us back to main_loop directly
+    pop hl  
+    
+    ret     ; Returns to main_loop (skipping drawing/updates for this frame)

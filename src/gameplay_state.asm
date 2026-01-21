@@ -4,12 +4,14 @@ SECTION "Gameplay State", ROM0
 init_gameplay_state:
 ; ======================================================================================================
     
-    call stop_lcd_safe  ; For safe VRAM access
+    call stop_lcd_safe          ; For safe VRAM access
 
     ; --- Init Variables ---
     xor a
-    ld [wKillCount], a      ; Reset Kill Counter
+    ld [wKillCount], a          ; Reset Kill Counter
     ld [wLevelUpTimer], a
+    ld [wGameTimeSeconds], a    ; Reset Seconds Low
+    ld [wGameTimeSeconds+1], a  ; Reset Seconds High
 
     ; --- Copy Tiles -----------------------------------------------------------------------------------
 
@@ -60,9 +62,9 @@ init_gameplay_state:
     ; We use the Window Layer at _SCRN1 ($9C00).
     
     ; --- Clear Window Map with Empty Tile ---
-    ld a, 42                ; Tile ID Empty Bar (Background for HUD)
-    ld hl, _SCRN1           ; $9C00 (Window Map Start)
-    ld bc, 1024             ; Clear whole map (32x32)
+    ld a, 42        ; Tile ID Empty Bar (Background for HUD)
+    ld hl, _SCRN1   ; $9C00 (Window Map Start)
+    ld bc, 1024     ; Clear whole map (32x32)
     call memfill
 
 
@@ -85,7 +87,7 @@ init_gameplay_state:
     ld a, 130               
     ld [rWY], a     ; rWY = 130 puts the window at line 130
     
-    ; rWX = 7 is Hardware Zero
+                    ; rWX = 7 is Hardware Zero
     ld a, 8                       
     ld [rWX], a     ; rWX = 8 adds 1 pixel of padding to the left  
 
@@ -191,16 +193,57 @@ update_gameplay_state:
 ; ======================================================================================================
     
     ; --- PHASE 1: LOGIC -------------------------------------------------------------------------------
+    
+    ; --- CHECK DEATH CONDITION ---
+    ld a, [wPlayerHP]
+    and a               ; Check if 0
+    jp z, Gameplay_HandleDeath  ; Jump to global label
+    
+    ; --- Safety Check for Underflow ---
+    ; If HP is unexpectedly high (e.g. > 180), assume underflow death
+    cp 200
+    jr nc, .force_death
+
+    jr .check_death_done
+    
+.force_death:
+    xor a
+    ld [wPlayerHP], a
+    jp Gameplay_HandleDeath
+
+.check_death_done:
+
+    
+    ; --- UPDATE GAME TIME ---
+    ; Increment seconds every 60 frames (approx)
+    ; Use wFrameCounter, which wraps 0-255. 
+    ld a, [wFrameCounter]
+    inc a
+    ld [wFrameCounter], a
+    cp 60
+    jr nz, .time_ok
+    
+    ; Second passed
+    xor a
+    ld [wFrameCounter], a ; Reset frame counter
+    
+    ld hl, wGameTimeSeconds
+    inc [hl]            ; Low Byte
+    jr nz, .time_ok
+    inc hl
+    inc [hl]            ; High Byte (Overflow)
+.time_ok:
+
 
     ; --- DEBUG: FORCE LEVEL UP WITH 'B' BUTTON ---
-    ld a, [wNewKeys]        ; Load newly pressed keys
-    and PADF_B              ; Check if B is pressed
-    jr z, .no_debug_levelup ; If not, skip
-    
-    call PerformLevelUp     ; Trigger Level Up immediately
-    ret                     ; End frame early (state switch handled in PerformLevelUp)
-    
-    .no_debug_levelup:
+    ;ld a, [wNewKeys]        ; Load newly pressed keys
+    ;and PADF_B              ; Check if B is pressed
+    ;jr z, .no_debug_levelup ; If not, skip
+    ;
+    ;call PerformLevelUp     ; Trigger Level Up immediately
+    ;ret                     ; End frame early (state switch handled in PerformLevelUp)
+    ;
+    ;.no_debug_levelup:
 
     ; --- Calls ---    
     call update_player
@@ -266,6 +309,37 @@ update_gameplay_state:
     ; --- Draw HUD (HP & XP) ---
     call draw_hud
 
+    ret
+
+
+; --- DEATH HANDLER (GLOBAL LABEL) ---
+Gameplay_HandleDeath:
+    ; 1. Stop Music FIRST (clears all channels)
+    call stop_music
+    
+    ; 2. Play Game Over Sound (uses CH4 Noise)
+    ld a, SFX_GAME_OVER
+    call play_sfx
+    
+    ; 3. Check for Highscore
+    ; If eligible -> init_name_entry (State Name Entry)
+    ; If not -> init_leaderboard (State Leaderboard)
+    
+    call check_new_highscore
+    jr c, Gameplay_HandleHighscore     ; Carry set means we have a highscore
+    
+    ; No Highscore -> Go directly to Leaderboard view
+    ld a, STATE_LEADERBOARD
+    ld [wGameState], a
+    call init_leaderboard
+    ret
+
+; --- HIGHSCORE HANDLER (GLOBAL LABEL) ---
+Gameplay_HandleHighscore:
+    ; New Highscore -> Go to Name Entry
+    ld a, STATE_NAME_ENTRY
+    ld [wGameState], a
+    call init_name_entry
     ret
 
 
@@ -354,7 +428,7 @@ draw_hud:
     ld a, c         ; Load calculated count
     cp 19           ; Check if count < 19
     jr c, .limit_ok ; If valid, jump
-    ld c, 18        ; Clamp to max 18 segments
+    ld c, 18        ; Clamp at 18
     
     .limit_ok:      ; C = Segments to draw
 
@@ -541,7 +615,3 @@ update_keys:
     or a, $F0             ; Mask upper bits (A7-4 = 1; A3-0 = unpressed keys)
     .knownret
 ret
-
-
-
-

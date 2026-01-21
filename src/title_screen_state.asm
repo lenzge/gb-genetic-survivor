@@ -32,7 +32,7 @@ init_title_screen:
     ; 2. Load Background Map (Row-by-Row Copy)
     ; We cannot use a simple memcopy because the image is 20 tiles wide,
     ; but the hardware background map is 32 tiles wide.
-    ; We must copy 20 bytes, then skip 12 bytes in VRAM, repeat 18 times.
+    ; We must copy 20 bytes, then skip 12 bytes in VRAM, repeat 18 times
 
     ld de, TitleMap         ; Source (Your packed tilemap)
     ld hl, _SCRN0           ; Dest (VRAM Start)
