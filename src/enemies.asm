@@ -1098,7 +1098,9 @@ update_enemies:
     pop hl                  ; Restore 3# Enemy Pointer
     
     ; --- MOVE ---
+    push hl                 ; Save Enemy Pointer (Base)
     call ai_chaser_update
+    pop hl                  ; Restore Enemy Pointer (Base)
 
     ; --- FITNESS BY DISTANCE TO PLAYER ---
     push hl                 ; Push 3# Enemy Pointer
