@@ -8,6 +8,10 @@ init_upgrade_state:
     ; Turn off LCD first to prevent visual glitches/freezes visible to player
     call stop_lcd_safe
 
+    ; --- AUDIO STOP ---
+    ; This stops the driver from ticking but keeps the song position in RAM.
+    call stop_music
+
     ; --- RNG INJECTION (Entropy) ---
     ; Mix the current hardware timer (rDIV) into the seed.
     ; This ensures that even with identical gameplay inputs, the upgrades
@@ -37,11 +41,6 @@ init_upgrade_state:
     jr nz, .clear_sw
 
 
-    ; --- PAUSE MUSIC ---
-    ; This stops the driver from ticking but keeps the song position in RAM.
-    call stop_music
-
-
     ; --- 2. LOGIC: RANDOMIZE UPGRADES (WITH SAFETY BREAK) ---------------------------------------------
 
     ; We implement a retry counter. If too many upgrades are maxed out, 
@@ -50,7 +49,8 @@ init_upgrade_state:
     ; --- ROLL LEFT OPTION ---
     ld d, 100               ; Safety Counter: 100 attempts
 .reroll_left:
-    call Random4            ; Returns 0-15
+    call Random8            ; Returns Random Byte
+    and 7                   ; Keep 0-7
     cp 6                    ; Check valid range (0-5)
     jr nc, .reroll_left_check
 
@@ -71,11 +71,11 @@ init_upgrade_state:
 .left_found:
     ld [wUpgradeOptionLeft], a
     
-
     ; --- ROLL RIGHT OPTION ---
     ld d, 100               ; Reset Safety Counter
 .reroll_right:
-    call Random4
+    call Random8
+    and 7
     cp 6
     jr nc, .reroll_right_check
     
@@ -119,25 +119,26 @@ init_upgrade_state:
     ; --- 3. VISUALS: BACKGROUND -----------------------------------------------------------------------
     ld hl, _SCRN0
     ld bc, 1024
-    ld a, 23            ; White Tile (Empty)
+    ld a, TILE_SPACE      ; Fill with Empty/White tile
     call memfill
     ld hl, _SCRN1
     ld bc, 1024
     call memfill
 
+
     ; --- 4. LOAD TILES (UI + FONT) --------------------------------------------------------------------
+    ; B) Load Font Tiles (Using Text Engine)
+    call LoadFont
+
     ; A) Load UI Tiles (Frames, Icons)
     ld de, upgrade_tiles_start
     ld hl, $8300
     ld bc, upgrade_tiles_end - upgrade_tiles_start
     call memcopy
 
-    ; B) Load Font Tiles (Using Text Engine)
-    call LoadFont
-
     ; --- PLAY OPEN SOUND ---
     ld a, SFX_UPGRADE_OPEN
-    call play_sfx
+    call request_sfx
 
     ; --- 5. DRAW TITLE TEXT ---------------------------------------------------------------------------
     ; "CHOOSE UPGRADE" using the new Text Engine
@@ -170,15 +171,12 @@ init_upgrade_state:
 
     ; --- 7. DRAW TEXT LABELS --------------------------------------------------------------------------
     call draw_upgrade_labels
+    call draw_cursor_visuals
 
 
     ; --- 8. LCD ON ------------------------------------------------------------------------------------
-    call draw_cursor_visuals
-
-    ; --- PALETTE SETZEN ---
     ld a, %11100100  
     ld [rBGP], a
-
     ld a, LCDCF_ON | LCDCF_BG8000 | LCDCF_OBJON | LCDCF_BGON
     ld [rLCDC], a
     xor a
@@ -219,15 +217,12 @@ DrawFrame3x3:
 ; NEW: Draws the static text labels below the frames based on selection
 draw_upgrade_labels:
 ; ======================================================================================================
-    
-    ; --- LEFT LABEL ---
-    ; Row 11, Col 2 (Left aligned)
+    ; Left Label
     ld hl, _SCRN0 + (32 * 11) + 3   
     ld a, [wUpgradeOptionLeft]
     call DrawLabelString
 
-    ; --- RIGHT LABEL ---
-    ; Row 11, Col 11 (Left aligned relative to right box)
+    ; Right Label
     ld hl, _SCRN0 + (32 * 11) + 12  
     ld a, [wUpgradeOptionRight]
     call DrawLabelString
@@ -239,8 +234,6 @@ DrawLabelString:
     add a           ; x2 (Table is words)
     ld e, a
     ld d, 0
-    
-    ; Calculate pointer to String Table Entry
     push hl         ; Save VRAM Dest
     ld hl, LabelTable
     add hl, de
@@ -249,15 +242,11 @@ DrawLabelString:
     ld a, [hl]
     ld d, a         ; DE = String Address
     pop hl          ; Restore VRAM Dest
-    
-    ; Call Text Engine
     call PrintString
     ret
 
-
 ; --- STRINGS ---
 Str_TitleChoose: db "CHOOSE UPGRADE", 0
-
 LabelTable:
     dw Str_Heal
     dw Str_Spd
@@ -265,7 +254,6 @@ LabelTable:
     dw Str_Wid
     dw Str_Dmg
     dw Str_Mov
-
 Str_Heal: db "Health ", 0
 Str_Spd:  db "AtkSpd ", 0
 Str_Rng:  db "Range ", 0
@@ -274,14 +262,9 @@ Str_Dmg:  db "Damage ", 0
 Str_Mov:  db "MoveSpd ", 0
 
 
-
 update_upgrade_state:
 ; ======================================================================================================
     
-    ; --- 1. AUDIO & SYNC ------------------------------------------------------------------------------
-    
-    call update_audio       ; Update Music/SFX once per loop
-
     ; --- WAIT FOR ACTIVE DISPLAY (Scanlines 0-143) ---
     ; We wait until the previous VBlank is OVER.
     ; Without this, the CPU is so fast it runs this loop multiple times 
@@ -299,7 +282,7 @@ update_upgrade_state:
     jr c, .wait_vblank
 
     
-    ; --- 2. INPUT HANDLING ----------------------------------------------------------------------------
+    ; --- INPUT HANDLING ---
     call update_keys
     ld a, [wNewKeys]
     ld b, a
@@ -307,60 +290,42 @@ update_upgrade_state:
     bit PADB_LEFT, b
     jr z, .check_right
     xor a
-    ld [wUpgradeCursor], a  ; Cursor Left (0)
+    ld [wUpgradeCursor], a
     call draw_cursor_visuals 
-    
-    push af                 
-    push bc
     ld a, SFX_UI_SWITCH
-    call play_sfx
-    pop bc
-    pop af
-
+    call request_sfx
     jr .end_input
 
     .check_right:
     bit PADB_RIGHT, b
     jr z, .check_confirm
     ld a, 1
-    ld [wUpgradeCursor], a  ; Cursor Right (1)
+    ld [wUpgradeCursor], a
     call draw_cursor_visuals 
-
-    push af                 
-    push bc
     ld a, SFX_UI_SWITCH
-    call play_sfx
-    pop bc
-    pop af
-
+    call request_sfx
     jr .end_input
 
     .check_confirm:
     bit PADB_A, b
     jr z, .end_input
     call perform_upgrade_selection
-
-    ; --- RESUME MUSIC ---
-    ; Turn the music flag back on. The next update_audio in Gameplay 
-    ; will continue the song exactly where it stopped.
-    call resume_music
-
+    
     call exit_upgrade_state
     .end_input:
     ret
 
 
-
 draw_cursor_visuals:
 ; ======================================================================================================
-    .wait_vblank:
+    .wait_vram:
     ldh a, [rSTAT]
     and 2
-    jr nz, .wait_vblank
+    jr nz, .wait_vram
 
     ; Clear old cursor positions
     ld hl, _SCRN0 + (32 * 10) + 5
-    ld a, 23            ; White/Empty
+    ld a, 23
     ld [hl], a
     ld hl, _SCRN0 + (32 * 10) + 14
     ld [hl], a
@@ -383,9 +348,7 @@ draw_cursor_visuals:
     ret
 
 
-
 perform_upgrade_selection:
-; ======================================================================================================
     ld a, [wUpgradeCursor]
     and a
     jr z, .apply_left
@@ -398,55 +361,31 @@ perform_upgrade_selection:
     ret
 
 
-
 exit_upgrade_state:
 ; ======================================================================================================
     call stop_lcd_safe
 
-    ; Restore Gameplay Background
-    ld de, background_map_start
-    ld hl, _SCRN0
-    ld bc, background_map_end - background_map_start
-    call memcopy
-    
-    ; Clear Window
-    ld a, 42
-    ld hl, _SCRN1
-    ld bc, 1024
-    call memfill
-    
-    ; Restore HUD Static Elements
-    ld hl, _SCRN1   
-    ld a, 40        ; "HP"
-    ld [hli], a     
-    ld hl, _SCRN1 + 32  
-    ld a, 43        ; "Lvl"
-    ld [hli], a     
-    ld a, 44        ; Cap
-    ld [hli], a
-    
-    ; Enable LCD
-    ld a, LCDCF_ON | LCDCF_WIN9C00 | LCDCF_WINON | LCDCF_BG8000 | LCDCF_OBJON | LCDCF_BGON
-    ld [rLCDC], a
-
-    ; Switch State
     ld a, STATE_GAMEPLAY
     ld [wGameState], a
-    call init_enemies
+    
+    call reload_gameplay_state
 
-    ; Sound Select
+    ; --- SOUND & MUSIC RESTART ---
     ld a, SFX_UPGRADE_PICK
-    call play_sfx
+    call request_sfx
+
+    ; IMPORTANT: Resume Music!
+    ; This sets the wMusicActive Flag back to 1,
+    ; so the Interrupt in Gameplay State continues playing.
+    call resume_music
 
     ret
-
 
 
 ; HELPER: Check if Upgrade is Maxed
 ; Input: A = Upgrade ID
 ; Output: Carry Flag Set if Maxed (True), Clear if Available (False)
 IsUpgradeMaxed:
-; ======================================================================================================    
     cp UPGRADE_ATK_SPD
     jr z, .check_spd
     cp UPGRADE_RANGE
@@ -456,53 +395,40 @@ IsUpgradeMaxed:
     cp UPGRADE_MOVESPEED
     jr z, .check_move_speed
     
-    ; Heal, Range and Damage have no hard limit for now
+    ; Heal and Damage have no hard limit
     and a           ; Clear Carry
     ret
-
-
 .check_spd:
-    ld hl, wPlayerAttackCooldown
+    ld hl, wWeaponCooldown
     ld a, [hl]
-    cp 6            ; Min cooldown is 5. If < 6, it is maxed.
-    ret c           ; Return Carry if Maxed
-    and a           ; Clear Carry
+    cp 6            ; Limit is 5. If < 6, it is maxed.
+    ret c
+    and a           
     ret
-
 .check_width:
     ld a, [wWeaponWidth]
     cp WEAPON_WIDTH_LVL7
     jr z, .is_maxed
     and a
     ret
-
 .check_move_speed:
     ld a, [wPlayerBoostThreshold]
-    cp 1            ; If Threshold is 1, we are at Max Speed (2px permanently)
+    cp 1            ; If 1, we are at Max Speed
     jr z, .is_maxed
-    and a           ; Clear Carry (Available)
+    and a           
     ret
-
 .check_range:
     ld a, [wPlayerAttackRange]
-    cp WEAPON_MAX_RANGE     ; Compare current with Max
-    jr nc, .is_maxed        ; If Current >= Max, it is maxed
-    and a                   ; Clear Z flag (Not maxed)
+    cp WEAPON_MAX_RANGE     
+    jr nc, .is_maxed        
+    and a                   
     ret    
-
 .is_maxed:
     scf             ; Set Carry Flag
     ret
 
-
-
 ; HELPER: Get Icon for Upgrade
-; Input: A = Upgrade ID
-; Output: A = Tile ID (Unique IDs)
-; UPDATE: IDs shifted down because padding was removed.
-; Frame ends at 56. Icons start at 57.
 GetUpgradeIcon:
-; ======================================================================================================
     cp UPGRADE_HEAL
     jr z, .icon_hp
     cp UPGRADE_ATK_SPD
@@ -516,31 +442,27 @@ GetUpgradeIcon:
     cp UPGRADE_MOVESPEED
     jr z, .icon_mvspd
     ret
-
 .icon_hp:
-    ld a, 57 ; Was 68
+    ld a, 57 
     ret
 .icon_spd:
-    ld a, 58 ; Was 69
+    ld a, 58 
     ret
 .icon_range:
-    ld a, 59 ; Was 70
+    ld a, 59 
     ret
 .icon_width:
-    ld a, 60 ; Was 71
+    ld a, 60 
     ret
 .icon_dmg:
-    ld a, 61 ; Was 72
+    ld a, 61 
     ret
 .icon_mvspd:
-    ld a, 62 ; Was 73
+    ld a, 62 
     ret
-
-
 
 ; LOGIC: Apply Upgrade Effect
 ApplyUpgradeEffect:
-; ======================================================================================================
     cp UPGRADE_HEAL
     jr z, .do_heal
     cp UPGRADE_ATK_SPD
@@ -554,20 +476,20 @@ ApplyUpgradeEffect:
     cp UPGRADE_MOVESPEED
     jr z, .do_mvspd
     ret
-
 .do_heal:
     ld hl, wPlayerMaxHP
     ld a, [hl]
-    add 20                  ; Add Upgrade Amount
+    add 20          ; +20 HP
     ld [hl], a
     ld [wPlayerHP], a
     ret
-
 .do_atk_spd:
+    ; Changes the max cooldown statistic. 
+    ; Weapon.asm reloads this into wWeaponCooldown after every shot.
     ld hl, wPlayerAttackCooldown
     ld a, [hl]
-    sub 5
-    jr c, .clamp_min ; Underflow protection
+    sub 5           ; -5 Frames Cooldown
+    jr c, .clamp_min 
     cp 5
     jr nc, .spd_ok
 .clamp_min:
@@ -575,51 +497,37 @@ ApplyUpgradeEffect:
 .spd_ok:
     ld [hl], a
     ret
-
 .do_range:
     ld a, [wPlayerAttackRange]
-    
-    ; --- Safety Check ---
-    cp WEAPON_MAX_RANGE     ; Check if already at limit
-    ret nc                  ; If A >= Max, do nothing
-    
-    ; --- Apply Increase ---
-    add WEAPON_RANGE_INC    ; Add 8 Pixels
+    cp WEAPON_MAX_RANGE     
+    ret nc                  
+    add WEAPON_RANGE_INC    
     ld [wPlayerAttackRange], a
     ret
-
 .do_width:
     ld a, [wWeaponWidth]
     cp WEAPON_WIDTH_LVL7
-    ret z                   
-    
-    inc a                   ; 0 -> 1 -> 2 -> 3 -> 4
+    ret z
+    inc a
     ld [wWeaponWidth], a
     ret
-
 .do_dmg:
     ld hl, wPlayerDamage
     ld a, [hl]
-    add 10          ; Increase Damage by 10
+    add 10          ; +10 Damage
     jr nc, .dmg_ok
-    ld a, 255       ; Clamp at 255
+    ld a, 255       
 .dmg_ok:
     ld [hl], a
     ret
-
 .do_mvspd:
     ld hl, wPlayerBoostThreshold
     ld a, [hl]
-    
-    and a           ; Check if 0 (Start value)
+    and a
     jr nz, .decrease_threshold
-    
-    ; First Upgrade: Set to 6 (Gentle start: boost every 6th frame)
     ld a, 6
     ld [hl], a
     ret
-
 .decrease_threshold:
-    dec [hl]        ; Decrease gap (6->5->4->3->2->1)
+    dec [hl]
     ret
-

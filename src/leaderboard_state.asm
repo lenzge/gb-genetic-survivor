@@ -387,12 +387,12 @@ update_name_entry:
 .save_char:
     ld [hl], a
     ld a, SFX_UI_SWITCH
-    call play_sfx
+    call request_sfx
     jr .sync
 
 .sfx_move:
     ld a, SFX_UI_SWITCH
-    call play_sfx
+    call request_sfx
     ; fallthrough
 
 .sync:
@@ -410,7 +410,7 @@ update_name_entry:
 
 .confirm:
     ld a, SFX_UPGRADE_PICK
-    call play_sfx
+    call request_sfx
     
     call insert_highscore
     
@@ -591,7 +591,7 @@ update_leaderboard:
     jr z, .wait
     
     ld a, SFX_UI_SELECT
-    call play_sfx
+    call request_sfx
     
     call load_title_music
     
@@ -600,15 +600,12 @@ update_leaderboard:
     call init_title_screen
     
 .wait:
-    call update_audio
-    .w1:
-    ldh a, [rLY]
-    cp 144
-    jr nc, .w1
-    .w2:
-    ldh a, [rLY]
-    cp 144
-    jr c, .w2
+    ; --- AUDIO FIX & SYNC ---
+    ; REMOVED: call update_audio
+    
+    ; Wait for VBlank
+    halt
+    nop
     ret
 
 

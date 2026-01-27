@@ -1,357 +1,325 @@
 SECTION "Gameplay State", ROM0
 
+; ======================================================================================================
+; INITIALIZATION & RELOAD LOGIC
+; ======================================================================================================
 
 init_gameplay_state:
 ; ======================================================================================================
+; FUNCTION: Hard Reset
+; DESCRIPTION: Call this ONLY when starting a brand new game (Title Screen -> Game).
+;              It wipes all player stats, level, XP, and resets the timer.
+; ======================================================================================================
     
-    call stop_lcd_safe          ; For safe VRAM access
+    ; 1. Turn off LCD to prevent visual glitches while loading data
+    call stop_lcd_safe
 
-    ; --- Init Variables ---
+    ; --- GAMEPLAY RESET (STATS) ---
+    ; Clear global counters
     xor a
-    ld [wKillCount], a          ; Reset Kill Counter
+    ld [wKillCount], a
     ld [wLevelUpTimer], a
-    ld [wGameTimeSeconds], a    ; Reset Seconds Low
-    ld [wGameTimeSeconds+1], a  ; Reset Seconds High
+    ld [wGameTimeSeconds], a
+    ld [wGameTimeSeconds+1], a
 
-    ; --- Copy Tiles -----------------------------------------------------------------------------------
+    ; Reset Player World Position to center of map (128, 128)
+    ld a, 128               
+    ld [wPlayerX], a        
+    ld [wPlayerY], a        
+    xor a                   
+    ld [wPlayerX+1], a       
+    ld [wPlayerY+1], a      
 
-    ; --- Enemy (Tile ID 0-15) ---
+    ; Reset Player Health & Max Health
+    ld a, PLAYER_START_HP
+    ld [wPlayerHP], a
+    ld [wPlayerMaxHP], a
+
+    ; Reset Movement Stats
+    ld a, PLAYER_MOVE_DELAY
+    ld [wPlayerMoveDelay], a
+    
+    xor a
+    ld [wPlayerBoostThreshold], a
+    ld [wPlayerBoostTimer], a
+    ld [wPlayerInvTimer], a 
+
+    ; Reset Combat Stats
+    ld a, PLAYER_DAMAGE
+    ld [wPlayerDamage], a
+
+    ; Reset XP & Level
+    xor a
+    ld [wPlayerXP], a
+    ld [wPlayerXP+1], a
+    
+    ld a, 1
+    ld [wPlayerLevel], a
+    
+    ; Set initial XP Goal
+    ld a, PLAYER_START_XP_GOAL
+    ld [wPlayerXPGoal], a
+    xor a
+    ld [wPlayerXPGoal+1], a
+
+    ; Reset Weapon (Cooldowns, Active State)
+    call init_weapon
+
+    ; Continue directly to Visual Reload...
+    jr reload_gameplay_data
+
+
+reload_gameplay_state:
+; ======================================================================================================
+; FUNCTION: Soft Reset (Visuals Only)
+; DESCRIPTION: Call this when returning from the Upgrade Screen.
+;              It keeps Player HP, XP, and Level intact, but reloads the
+;              VRAM tiles and maps because the Upgrade Screen overwrote them.
+; ======================================================================================================
+    call stop_lcd_safe
+
+reload_gameplay_data:
+    ; --- 2. VISUAL RELOAD (GRAPHICS & MAPS) ---
+    
+    ; --- Restore VRAM Tiles ---
+    ; Since the Upgrade Screen used VRAM for its own UI, we must reload everything.
+    
+    ; Load Enemy Tiles ($8000)
     ld de, enemy_tile
     ld hl, $8000
     ld bc, enemy_tile_end - enemy_tile
     call memcopy
 
-    ; --- Player (Tile ID 16-19) ---
+    ; Load Player Tiles ($8100)
     ld de, player_tile_start
     ld hl, $8100
     ld bc, player_tile_end - player_tile_start
     call memcopy
 
-    ; --- Background (Tile ID 20-29) ---
+    ; Load Background Tiles ($8140)
     ld de, background_tiles_start
     ld hl, $8140
     ld bc, background_tiles_end - background_tiles_start
     call memcopy
 
-    ; --- Weapon (Tile ID 30-39) ---
+    ; Load Weapon Tiles ($81E0)
     ld de, weapon_tiles_start       
     ld hl, $81E0                    
     ld bc, weapon_tiles_end - weapon_tiles_start
     call memcopy
 
-    ; --- HUD Tiles (Tile ID 40...) ---
+    ; Load HUD Tiles ($8280)
     ld de, hud_tiles_start
     ld hl, $8280
     ld bc, hud_tiles_end - hud_tiles_start
     call memcopy
 
-    ; --- Upgrade Screen Tiles ---
+    ; Load Common UI/Upgrade Tiles ($8300)
     ld de, upgrade_tiles_start
     ld hl, $8300
     ld bc, upgrade_tiles_end - upgrade_tiles_start
     call memcopy
 
-    ; --- Background Map ---
+    ; --- Restore Background Map ---
     ld de, background_map_start
-    ld hl, _SCRN0   ; $9800
+    ld hl, _SCRN0   ; Map Base Address ($9800)
     ld bc, background_map_end - background_map_start
     call memcopy
 
 
-    ; --- Setup Window Map (HUD) -----------------------------------------------------------------------
-    ; We use the Window Layer at _SCRN1 ($9C00).
-    
-    ; --- Clear Window Map with Empty Tile ---
-    ld a, 42        ; Tile ID Empty Bar (Background for HUD)
-    ld hl, _SCRN1   ; $9C00 (Window Map Start)
-    ld bc, 1024     ; Clear whole map (32x32)
+    ; --- Setup Window Map (HUD) ---
+    ; 1. Clear Window Area with Empty Tile (ID 42)
+    ld a, 42        
+    ld hl, _SCRN1   ; Window Base Address ($9C00)
+    ld bc, 1024     
     call memfill
 
-
-    ; --- Setup Row 1: HP BAR Static Elements ---
-    ld hl, _SCRN1   ; Position: Start of Window Map (_SCRN1)
-    ld a, 40        ; Tile ID "HP" Logo
-    ld [hli], a     ; Draw HP Logo
-
-
-    ; --- Setup Row 2: XP BAR Static Elements ---
-    ld hl, _SCRN1 + 32  ; +32 = Start of 2nd Row in Window Map
-    ld a, 43        ; Tile ID 'Lvl' Logo
+    ; 2. Draw Static HUD Labels
+    ld hl, _SCRN1   
+    ld a, 40        ; Tile "HP"
     ld [hli], a     
-    ld a, 44        ; Tile ID XP Bar Left Cap
+
+    ld hl, _SCRN1 + 32
+    ld a, 43        ; Tile "Lvl"
+    ld [hli], a     
+    ld a, 44        ; Tile "Cap"
     ld [hli], a
 
 
-    ; --- Setup Window Map (HUD) Position ---
-    ; Screen Height 144, Window Height 16 (2 Rows)
+    ; --- Configure Window Position ---
     ld a, 130               
-    ld [rWY], a     ; rWY = 130 puts the window at line 130
-    
-                    ; rWX = 7 is Hardware Zero
+    ld [rWY], a             ; Y Position (Bottom of screen)
     ld a, 8                       
-    ld [rWX], a     ; rWX = 8 adds 1 pixel of padding to the left  
+    ld [rWX], a             ; X Position (Left aligned + offset 7)
 
 
-    ; --- Init Variables -------------------------------------------------------------------------------
-
-    ; Player position reset
-    ld a, 128               
-    ld [wPlayerX], a        
-    ld [wPlayerY], a        
-
-    xor a                   
-    ld [wPlayerX+1], a       
-    ld [wPlayerY+1], a      
-
+    ; --- Reset Entities (Visuals Only) ---
+    ; We respawn enemies to avoid logic glitches (like an enemy existing outside the new camera view),
+    ; but Player Stats (HP, DMG) remain untouched.
     call init_enemies
 
-    ; --- Init Player Stats ---
-    ld a, PLAYER_START_HP
-    ld [wPlayerHP], a
-    ld [wPlayerMaxHP], a
-
-    ; --- Init Speed ---
-    ld a, PLAYER_MOVE_DELAY
-    ld [wPlayerMoveDelay], a
-    
-    ; Disable Boost initially (0 = Normal Speed, 1 Pixel per frame)
-    xor a
-    ld [wPlayerBoostThreshold], a
-    ld [wPlayerBoostTimer], a
-    
-
-    ; --- Init Damage ---
-    ld a, PLAYER_DAMAGE
-    ld [wPlayerDamage], a
-    
-    
-    xor a
-    ld [wPlayerInvTimer], a 
-
-    ; --- Init XP System ---
-    xor a
-    ld [wPlayerXP], a       ; XP = 0
-    ld [wPlayerXP+1], a
-    
-    ld a, 1
-    ld [wPlayerLevel], a    ; Level = 1
-    
-    ld a, PLAYER_START_XP_GOAL
-    ld [wPlayerXPGoal], a   ; Goal Low Byte
-    xor a
-    ld [wPlayerXPGoal+1], a ; Goal High Byte
-
-    call init_weapon
-
-
-    ; --- Clear OAM RAM ---
-    ; Crucial: Sets all Y positions to 0 (Hidden) until drawn
+    ; Clear OAM (Sprite Memory) to remove leftover sprites from Upgrade Screen
     ld a, 0
     ld b, 160               
     ld hl, _OAMRAM          
-    clear_oam:
+.clear_oam:
     ld [hli], a             
     dec b 
-    jp nz, clear_oam        
+    jp nz, .clear_oam        
 
-
-    ; --- Initialize OAM sprite attributes ---
+    ; Re-initialize Sprite OAM slots for Player and Enemies
     call init_player_sprite
     call init_enemy_sprites
 
 
-    ; --- Set palettes ---
+    ; --- Display Setup ---
+    ; Configure Palettes (Standard)
     ld a, %11100100         
     ld [rBGP], a            
     ld [rOBP0], a           
-    ld [rOBP1], a           ; Safety: Init Palette 1 too
+    ld [rOBP1], a           
 
-
-    ; --- LCD on ---
-    ; Enable LCD, BG, Objects (Sprites), Window
+    ; Enable LCD with specific flags:
+    ; LCD ON, Window Use $9C00, Window ON, BG Tiles $8000, Sprites ON, BG ON
     ld a, LCDCF_ON | LCDCF_WIN9C00 | LCDCF_WINON | LCDCF_BG8000 | LCDCF_OBJON | LCDCF_BGON
     ld [rLCDC], a                                             
 
-
-    ; --- Init Player Animation  ---
+    ; Reset Animation Timers
     xor a
     ld [wPlayerAnimFrame], a 
-
     ld a, PLAYER_MOVE_ANIM_SPEED  
     ld [wPlayerAnimTimer], a
 
-    ; --- CRITICAL: Init Camera Once ---
-    ; So we don't start with Camera at 0,0 which hides sprites
+    ; Ensure Camera is centered on player immediately
     call update_camera_variables
 
     ret
 
 
-
+; ======================================================================================================
+; MAIN GAME LOOP
+; ======================================================================================================
 
 update_gameplay_state:
 ; ======================================================================================================
     
-    ; --- PHASE 1: LOGIC -------------------------------------------------------------------------------
+    ; --- PHASE 1: GAME LOGIC --------------------------------------------------------------------------
     
-    ; --- CHECK DEATH CONDITION ---
+    ; 1. Death Check
     ld a, [wPlayerHP]
-    and a               ; Check if 0
-    jp z, Gameplay_HandleDeath  ; Jump to global label
+    and a               ; Check if HP == 0
+    jp z, Gameplay_HandleDeath
     
-    ; --- Safety Check for Underflow ---
-    ; If HP is unexpectedly high (e.g. > 180), assume underflow death
+    ; 1b. Overflow Protection (Safety)
+    ; If HP suddenly jumps > 200 (underflow from 0 -> 255), force death.
     cp 200
     jr nc, .force_death
-
     jr .check_death_done
-    
 .force_death:
     xor a
     ld [wPlayerHP], a
     jp Gameplay_HandleDeath
-
 .check_death_done:
 
-    
-    ; --- UPDATE GAME TIME ---
-    ; Increment seconds every 60 frames (approx)
-    ; Use wFrameCounter, which wraps 0-255. 
+    ; 2. Time Update (Seconds Counter)
     ld a, [wFrameCounter]
     inc a
     ld [wFrameCounter], a
-    cp 60
+    cp 60                   ; 60 Frames = 1 Second
     jr nz, .time_ok
     
-    ; Second passed
+    ; Second has passed
     xor a
-    ld [wFrameCounter], a ; Reset frame counter
-    
+    ld [wFrameCounter], a
     ld hl, wGameTimeSeconds
-    inc [hl]            ; Low Byte
+    inc [hl]                ; Low Byte
     jr nz, .time_ok
     inc hl
-    inc [hl]            ; High Byte (Overflow)
+    inc [hl]                ; High Byte (if Low overflowed)
 .time_ok:
 
-
-    ; --- DEBUG: FORCE LEVEL UP WITH 'B' BUTTON ---
-    ;ld a, [wNewKeys]        ; Load newly pressed keys
-    ;and PADF_B              ; Check if B is pressed
-    ;jr z, .no_debug_levelup ; If not, skip
-    ;
-    ;call PerformLevelUp     ; Trigger Level Up immediately
-    ;ret                     ; End frame early (state switch handled in PerformLevelUp)
-    ;
-    ;.no_debug_levelup:
-
-    ; --- Calls ---    
+    ; 3. Entity Updates
     call update_player
     call check_player_collision
     call update_weapon
     call update_enemies   
     call update_camera_variables 
 
-    ; --- Level Up Delay Logic ---
-    ld a, [wLevelUpTimer]   ; Load Timer
-    and a                   ; Is it 0?
+    ; 4. Level Up Check
+    ; We use a timer so the Level Up screen doesn't appear instantly.
+    ; This allows the player to see the XP bar fill up or the enemy die.
+    ld a, [wLevelUpTimer]
+    and a
     jr z, .no_pending_levelup
     
-    dec a                   ; Timer - 1
-    ld [wLevelUpTimer], a   ; Save
-    jr nz, .no_pending_levelup ; If not 0, go on
+    dec a
+    ld [wLevelUpTimer], a
+    jr nz, .no_pending_levelup
     
-    ; TIMER IS 0 -> TRIGGER LEVEL UP
+    ; Timer reached 0 -> Trigger Level Up!
     call PerformLevelUp
     ret
+    
+.no_pending_levelup:
 
-
-    .no_pending_levelup:
-
-    ; --- Sprite Preparation (Update Shadow OAM) ---
+    ; 5. Prepare Visuals (Shadow OAM)
     call draw_player
     call draw_enemies
     call draw_weapon
     call check_visual_collision
 
 
-; --- PHASE 2: RENDERING (Fixed VBlank Sync) -------------------------------------------------------
-    
-    ; 1. Update Audio
-    ; We call this here to ensure music/SFX advances exactly once per frame.
-    call update_audio       
+    ; --- PHASE 2: RENDERING ---------------------------------------------------------------------------
 
-    ; 2. Wait for Active Display (Prevent Turbo-Mode)
-    ; We loop here as long as we are still in VBlank (Lines > 144) from the previous frame.
-    ; This ensures we don't accidentally run the logic multiple times during one VBlank.
-.wait_active:
-    ldh a, [rLY]
-    cp 144
-    jr nc, .wait_active
-
-    ; 3. Wait for NEW VBlank Start (Line 144)
-    ; Now we wait until the screen finished drawing lines 0-143.
-.wait_vblank:
-    ldh a, [rLY]
-    cp 144
-    jr c, .wait_vblank
-
-
-    ; --- VBLANK HAS STARTED ---
-    ; Now it is safe to write to OAM via DMA
-
-    ; --- Copy sprites (DMA Transfer) ---
-    ; This copies Shadow OAM ($C000) to Hardware OAM ($FE00)
-    call _HRAM          
-
-    call update_camera_hardware 
-
-    ; --- Draw HUD (HP & XP) ---
+    ; 1. Draw HUD
+    ; (Writes directly to VRAM or Buffer, usually safe if timed correctly)
     call draw_hud
 
+    ; 2. Wait for VBlank
+    ; This synchronizes the game to 60 FPS and ensures we don't write to VRAM
+    ; while the screen is drawing (preventing tearing).
+    ; Note: The Audio Interrupt runs during this halt state.
+    halt
+    nop
+
+    ; 3. Hardware Update (DMA)
+    ; Transfers the Shadow OAM (calculated in Phase 1) to the actual GPU OAM.
+    call hOAMDMA          
+    call update_camera_hardware 
     ret
 
 
-; --- DEATH HANDLER (GLOBAL LABEL) ---
+; ======================================================================================================
+; HELPER FUNCTIONS
+; ======================================================================================================
+
 Gameplay_HandleDeath:
-    ; 1. Stop Music FIRST (clears all channels)
-    call stop_music
-    
-    ; 2. Play Game Over Sound (uses CH4 Noise)
+    call stop_music         ; Silence audio
     ld a, SFX_GAME_OVER
-    call play_sfx
+    call request_sfx
     
-    ; 3. Check for Highscore
-    ; If eligible -> init_name_entry (State Name Entry)
-    ; If not -> init_leaderboard (State Leaderboard)
-    
+    ; Check if score is high enough for leaderboard
     call check_new_highscore
-    jr c, Gameplay_HandleHighscore     ; Carry set means we have a highscore
+    jr c, Gameplay_HandleHighscore
     
-    ; No Highscore -> Go directly to Leaderboard view
+    ; If not highscore, go to Leaderboard display
     ld a, STATE_LEADERBOARD
     ld [wGameState], a
     call init_leaderboard
     ret
 
-; --- HIGHSCORE HANDLER (GLOBAL LABEL) ---
 Gameplay_HandleHighscore:
-    ; New Highscore -> Go to Name Entry
+    ; If Highscore, go to Name Entry screen
     ld a, STATE_NAME_ENTRY
     ld [wGameState], a
     call init_name_entry
     ret
 
-
-
-; PerformLevelUp
-; Executed after the delay. Resets XP, bumps Level, triggers Evolution
-; THEN switches to Upgrade Screen State
 PerformLevelUp:
-; ======================================================================================================    
-    ; 1) Reset XP (Overflow method: XP = XP - Goal)
+    ; --- 1. Calculate XP Overflow ---
+    ; New XP = Current XP - XP Goal
     ld hl, wPlayerXP
-    ld a, [hl]
+    ld a, [hl]          ; Load Current XP Low
     ld bc, wPlayerXPGoal
     ld a, [bc]          ; Load Goal Low
     ld e, a
@@ -359,19 +327,19 @@ PerformLevelUp:
     ld a, [bc]          ; Load Goal High
     ld d, a
     
-    ld a, [hl]          ; Load XP Low
-    sub e
-    ld [hli], a         ; Store New XP Low
-    ld a, [hl]          ; Load XP High
-    sbc d
-    ld [hl], a          ; Store New XP High
+    ld a, [hl]          
+    sub e               ; Current - Goal
+    ld [hli], a         ; Store new XP Low
+    ld a, [hl]          
+    sbc d               ; Current High - Goal High - Carry
+    ld [hl], a          ; Store new XP High
     
-    ; 2) Increase Level
+    ; --- 2. Increase Level ---
     ld a, [wPlayerLevel]
     inc a
     ld [wPlayerLevel], a
     
-    ; 3) Increase Goal (Difficulty Curve)
+    ; --- 3. Increase XP Goal ---
     ld hl, wPlayerXPGoal
     ld a, [hl]
     add LEVEL_XP_INCREASE
@@ -380,108 +348,84 @@ PerformLevelUp:
     adc 0
     ld [hl], a
     
-    ; 4) EVOLUTION
-    ; Evaluate fitness & create new generation.
-    ; But do NOT spawn them yet (init_enemies), so the old sprites stay frozen in background.
-
-    ; Only evolve every 2nd level (When Level is Odd: 3, 5, 7...)
+    ; --- 4. Evolution Logic (Optional) ---
+    ; Example: Evolve enemies every odd level
     ld a, [wPlayerLevel]
     bit 0, a
-    jr z, .skip_evolution   ; Skip on even levels (2, 4, 6...)
-
+    jr z, .skip_evolution
     call evaluate_generation
     call mutate_genome
-
 .skip_evolution:
     
-    ; 5) CHANGE STATE TO UPGRADE SCREEN
+    ; --- 5. Switch to Upgrade Screen ---
     ld a, STATE_UPGRADE_SCREEN
     ld [wGameState], a
-    
-    ; Initialize the visual upgrade menu
     call init_upgrade_state
-    
     ret
 
 
-
-; Draws the health bar AND XP bar dynamically
 draw_hud:
 ; ======================================================================================================
+; Draws the HP Bar and XP Bar into the Window Layer
+; NOTE: This writes directly to VRAM ($9C00+). To prevent graphical glitches ("Snow"),
+; we check the STAT register to ensure we only write when the GPU is NOT accessing VRAM.
+; ======================================================================================================
 
-    ; --- PART 1: HP BAR -------------------------------------------------------------------------------
+    ; --- HP BAR ---
+    ; Calculate how many "Full Heart" tiles (10 HP = 1 Tile)
+    ld a, [wPlayerHP]
+    ld c, 0
+.count_loop:
+    sub 10
+    jr c, .count_finished
+    inc c
+    jr .count_loop
+.count_finished:
     
-    ; --- Calculate Number of Full Segments ---
-    ; Segments = CurrentHP / 10
-    ld a, [wPlayerHP]       ; Load current HP
-    ld c, 0                 ; Init Counter (C)
+    ; Limit visual bar length to 18 tiles
+    ld a, c
+    cp 19
+    jr c, .limit_ok
+    ld c, 18
+.limit_ok:
+
+    ld hl, _SCRN1 + 18      ; Start Position (Right side of HP row)
+    ld b, 18                ; Total Bar Width
     
-    .count_loop:
-    sub 10                  ; Subtract 10
-    jr c, .count_finished   ; If A < 10 (Carry set), we are done
-    inc c                   ; Else: We have 1 full segment, increment C
-    jr .count_loop          ; Repeat
-    
-    .count_finished:
-
-    ; --- Limit Check ---
-    ld a, c         ; Load calculated count
-    cp 19           ; Check if count < 19
-    jr c, .limit_ok ; If valid, jump
-    ld c, 18        ; Clamp at 18
-    
-    .limit_ok:      ; C = Segments to draw
-
-
-    ; --- Draw HP Segments from RIGHT to LEFT ---
-    ; Last segment is at _SCRN1 + 18 
-    ld hl, _SCRN1 + 18      
-    ld b, 18                ; Loop counter (18 Segments)
-
-    .draw_hp_loop:
-    ld a, b                 ; Load current loop index 
-    cp c                    ; Compare with filled amount 
-    jr z, .draw_full_hp     
-    jr c, .draw_full_hp     
-
-    ; Empty Segment
-    ld a, 42                
+.draw_hp_loop:
+    ld a, b
+    cp c
+    jr z, .draw_full_hp     ; If Index == Calculated Count -> Draw Full
+    jr c, .draw_full_hp     ; If Index < Calculated Count -> Draw Full
+    ld a, 42                ; Else -> Draw Empty Tile
     jr .write_tile_hp
-
-    ; Full Segment
-    .draw_full_hp:
-    ld a, 41                
-
-    .write_tile_hp:
-    ld d, a                 ; Store ID
+.draw_full_hp:
+    ld a, 41                ; Full HP Tile ID
     
-    ; VRAM Wait
+.write_tile_hp:
+    ld d, a                 ; Store tile ID in D
+    
+    ; WAIT FOR VRAM ACCESS (Safety)
+    .wait_hp:
     ldh a, [rSTAT]          
-    and 2                   
-    jr nz, .write_tile_hp   
+    and 2                   ; Check Mode Flag
+    jr nz, .wait_hp         ; Wait if VRAM is busy
     
     ld a, d                 
-    ld [hld], a             ; Write tile and move Left
-    
+    ld [hld], a             ; Write tile and move LEFT
     dec b                   
     jr nz, .draw_hp_loop 
 
 
-    ; --------------------------------------------------------------------------
-    ; PART 2: XP BAR (Moved here to update every frame!)
-    ; --------------------------------------------------------------------------
-    
-    ; 1. CALCULATE SEGMENTS (16 Total)
-    ; SegmentSize = wPlayerXPGoal / 16
-    ; FilledSegments = wPlayerXP / SegmentSize
-
-    ; A) Calculate Segment Size (Goal >> 4)
+    ; --- XP BAR ---
+    ; Math: Calculate fill ratio based on [wPlayerXP] / [wPlayerXPGoal]
+    ; Step Size Calculation
     ld a, [wPlayerXPGoal]
     ld c, a
     ld a, [wPlayerXPGoal+1]
     ld b, a
     
-    ; Shift Right 4 times (Divide 16-bit BC by 16)
+    ; Divide Goal by 16 (approx) to get size of one "chunk"
     srl b
     rr c
     srl b
@@ -490,128 +434,118 @@ draw_hud:
     rr c
     srl b
     rr c
-    ; BC now holds "XP per Segment" (Step Size)
     
-    ; Safety: If Step Size is 0, set to 1
     ld a, b
     or c
     jr nz, .step_ok_xp
-    inc c
-    .step_ok_xp:
-    
-    ; B) Calculate Filled Count
+    inc c               ; Ensure step size is at least 1
+.step_ok_xp:
+
+    ; Calculate how many chunks are filled
     ld a, [wPlayerXP]
     ld l, a
     ld a, [wPlayerXP+1]
     ld h, a
+    ld d, 0             ; D = Filled Chunks Count
     
-    ld d, 0         ; D = Filled Segments Count
-
-    .calc_xp_loop:
+.calc_xp_loop:
     ld a, l
     sub c
     ld l, a
     ld a, h
     sbc b
     ld h, a
+    jr c, .calc_xp_done ; If CurrentXP < StepSize, stop
     
-    jr c, .calc_xp_done ; Underflow -> Done
-    inc d               
+    inc d               ; Increment filled chunks
     ld a, d
-    cp 16               
+    cp 16               ; Max width 16 tiles
     jr c, .calc_xp_loop
-    ld d, 16            ; Clamp at 16
+    ld d, 16            ; Cap at 16
     
-    .calc_xp_done:
-    ; D = Number of FULL segments
-    
-    ; 2. DRAW XP SEGMENTS (Left to Right)
-    ; Start after 'Lvl' logo (32) and Left Cap (33) -> Start at 34
-    ld hl, _SCRN1 + 34
-    
-    ld b, 0         ; Loop Counter
+.calc_xp_done:
 
-    .draw_xp_loop:
+    ; Draw the Bar
+    ld hl, _SCRN1 + 34  ; Start Position for XP Bar
+    ld b, 0             ; Loop Counter
+    
+.draw_xp_loop:
     ld a, b
-    cp d            ; Compare Current (B) with Filled (D)
+    cp d
     jr nc, .draw_empty_xp
-    
-    ; Draw Full (ID 45)
-    ld a, 45
+    ld a, 45            ; Full XP Tile
     jr .push_tile_xp
+.draw_empty_xp:
+    ld a, 46            ; Empty XP Tile
+
+.push_tile_xp:
+    ld e, a
     
-    .draw_empty_xp:
-    ; Draw Empty (ID 46)
-    ld a, 46
-    
-    .push_tile_xp:
-    ld e, a         ; Store ID
-    
-    ; VRAM Wait
-    .wait_vram_xp:
+    ; WAIT FOR VRAM ACCESS
+    .wait_xp:
     ldh a, [rSTAT]
     and 2
-    jr nz, .wait_vram_xp
+    jr nz, .wait_xp
     
     ld a, e
-    ld [hli], a     ; Write tile
-    
+    ld [hli], a         ; Write tile and move RIGHT
     inc b
     ld a, b
     cp 16
     jr c, .draw_xp_loop
-
-    ; 3. Draw Right Cap
-    ; VRAM Wait
+    
+    ; Draw End Cap
     .wait_cap:
     ldh a, [rSTAT]
     and 2
     jr nz, .wait_cap
-    
-    ld a, 47        
+    ld a, 47            ; XP Cap Tile
     ld [hli], a
-
     ret
 
 
-
-
+; --- INPUT HANDLER (RESTORED!) ---
 update_keys:
 ; ======================================================================================================    
-; Poll half the controller (Action buttons)
+; Reads the Joypad register ($FF00 / rP1) to get button states.
+; The Game Boy reads directional keys and button keys separately by switching lines.
+; ======================================================================================================
+
+; 1. Poll Action Buttons (A, B, Select, Start)
     ld a, P1F_GET_BTN
     call .onenibble
-    ld b, a               ; B7-4 = 1; B3-0 = unpressed buttons
+    ld b, a               ; Store in B (Upper nibble = 1111, Lower = Buttons)
 
-
-; Poll the other half (Directions)
+; 2. Poll Directions (Right, Left, Up, Down)
     ld a, P1F_GET_DPAD
     call .onenibble
-    swap a                ; Move lower nibble to upper nibble (A7-4 = unpressed directions; A3-0 = 1)
-    xor a, b              ; Combine and detect changes (A = pressed buttons + directions)
-    ld b, a               ; B = currently pressed buttons + directions
+    swap a                ; Move D-Pad bits to Upper Nibble
+    
+; 3. Combine
+    xor a, b              ; Combine both readings
+    ld b, a               ; B = Currently pressed buttons (1=Pressed)
 
-
-; And release the controller
+; 4. Reset Controller Line
     ld a, P1F_GET_NONE
     ldh [rP1], a
 
-
-; Combine with previous wCurKeys to make wNewKeys
-    ld a, [wCurKeys]
-    xor a, b              ; A = keys that changed state since the last frame
-    and a, b              ; A = keys that changed AND are now pressed (Rising Edge)
-    ld [wNewKeys], a
+; 5. Update Global Variables
+    ld a, [wCurKeys]      ; Load previous frame's keys
+    xor a, b              ; Find keys that CHANGED state
+    and a, b              ; Filter for keys that changed to PRESSED (Rising Edge)
+    ld [wNewKeys], a      ; Store "Just Pressed" keys
+    
     ld a, b
-    ld [wCurKeys], a
+    ld [wCurKeys], a      ; Store "Currently Held" keys
     ret
 
+    ; Helper routine to stabilize voltage reading
     .onenibble
-    ldh [rP1], a          ; Switch the key matrix
-    call .knownret        ; Burn 10 cycles calling a known ret to let voltage settle
-    ldh a, [rP1]          ; Ignore value while waiting for the key matrix to settle
-    ldh a, [rP1]
-    ldh a, [rP1]          ; This read counts
-    or a, $F0             ; Mask upper bits (A7-4 = 1; A3-0 = unpressed keys)
+    ldh [rP1], a          ; Switch the key matrix line
+    call .knownret        ; Burn cycles to let voltage settle
+    ldh a, [rP1]          ; Read (ignore, possibly unstable)
+    ldh a, [rP1]          ; Read again
+    ldh a, [rP1]          ; Read final value
+    or a, $F0             ; Mask upper bits
     .knownret
 ret

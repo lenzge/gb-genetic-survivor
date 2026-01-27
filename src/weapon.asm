@@ -586,7 +586,7 @@ check_visual_collision:
     push bc
     push de             
     ld a, SFX_KILL_ENEMY
-    call play_sfx
+    call request_sfx
     pop de
     pop bc
     pop hl 
@@ -791,7 +791,7 @@ scan_for_weapon_hit:
     push de
     push hl
     ld a, SFX_HIT_ENEMY 
-    call play_sfx       
+    call request_sfx     
     pop hl
     pop de
     pop bc
