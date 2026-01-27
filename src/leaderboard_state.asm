@@ -872,7 +872,7 @@ draw_number_4d:
 
 Str_NewRecord:   db "NEW RECORD!", 0
 Str_EnterName:   db "ENTER NAME:", 0
-Str_Controls:    db "UP/DOWN: Char", 0
+Str_Controls:    db "UP/DOWN & START", 0
 Str_Leaderboard: db "LEADERBOARD", 0
 Str_Header:      db "RK NAME LVL TIME", 0
 Str_PressStart:  db "PRESS START", 0

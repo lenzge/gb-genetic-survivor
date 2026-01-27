@@ -537,15 +537,47 @@ check_visual_collision:
     pop hl
 
     ; --- Set Invincibility Timer ---
-    ; If enemy is still alive, give him iFrames so the wave doesn't hit him 60x per second
+    ; Dynamic Blink Duration: 
+    ; Duration = 20 + (PlayerDamage * 4) - (MaxHP / 8)
+    ; Clamped to [10, 60]
+
     or a                ; Check if HP == 0
     jr z, .is_dead
     
+    ; CRITICAL: Save DE because it is the loop iterator usually!
+    ;push de
+
+    /* ; 1. Calculate Base Time based on Player Damage
+    ; Formula: Base = 20 + (Damage * 4)
+    ld a, b             ; Load Player Damage (preserved in B)
+    add a, a            ; * 2
+    add a, a            ; * 4
+    add 20              
+    ld d, a             ; Save Base in D */
+
+    ; 2. Calculate Reduction based on Enemy MaxHP
+    ; Formula: Reduction = MaxHP / 8
+    push hl             ; Save Base Ptr
+    ld bc, OFF_ENEMY_GENE_MAX_HP
+    add hl, bc
+    ld a, [hl]          ; Load MaxHP
+    srl a               ; / 2
+    srl a               ; / 4
+    srl a               ; / 8
+    ld b, a             ; Save Reduction in B
+    ld a, 40
+    sub b
+    pop hl              ; Restore Base Ptr
+
+    ; 3. Final Calculation
+    ; Timer = Base (D) - Reduction (E)
+    ;ld a, d
+    ;sub e               
+
     push hl
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc
-    ld a, ENEMY_HIT_FRAMES  ; 10 Frames
-    ld [hl], a
+    ld [hl], a          ; Set dynamic timer
     pop hl
     jp .next_enemy      ; Weiter zum nächsten Gegner
 

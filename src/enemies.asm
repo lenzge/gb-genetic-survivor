@@ -482,14 +482,14 @@ SpawnSingleEnemy:
     ; --- Fix Max HP (Offset 10) ---
     inc hl              ; HL -> Offset 10 (Max HP)
     ld a, [hl]          ; Load Raw HP (0-3)
-    ; Formula: 128 + (Points * 32)
+    ; Formula: 63 + (Points * 32)
     sla a
     sla a
     sla a
     sla a
     sla a
     sla a               ; A = Points * 64
-    add 64             ; Base HP
+    add 63              ; Base HP -> prevent overflow for full hp
     ld [hl], a          ; Store Max HP
 
     ; --- Fix Damage (Offset 11) ---
@@ -593,9 +593,9 @@ SpawnSingleEnemy:
 EnemySpeedTable:
 ; =======================================================================================================    
     db 4    ; Index 0: Slowest (Wait 6 frames)
-    db 2    ; Index 1: Slow    (Wait 4 frames)
-    db 1    ; Index 2: Fast    (Wait 3 frames)
-    db 0    ; Index 3: Fastest (Wait 2 frames)
+    db 3    ; Index 1: Slow    (Wait 4 frames)
+    db 2    ; Index 2: Fast    (Wait 3 frames)
+    db 1    ; Index 3: Fastest (Wait 2 frames)
 
 ; Table maps Gene A Index (0-3) to Inertia Mask
 ; Defines how often Target Position is updated    
@@ -1098,7 +1098,9 @@ update_enemies:
     pop hl                  ; Restore 3# Enemy Pointer
     
     ; --- MOVE ---
+    push hl                 ; Save Enemy Pointer (Base)
     call ai_chaser_update
+    pop hl                  ; Restore Enemy Pointer (Base)
 
     ; --- FITNESS BY DISTANCE TO PLAYER ---
     push hl                 ; Push 3# Enemy Pointer
