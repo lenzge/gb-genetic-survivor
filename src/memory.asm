@@ -152,3 +152,9 @@ wPlayerAttackRange:    ds 1 ; Current Max Dist (Starts at WEAPON_WAVE_MAX_DIST)
 SECTION "SavedMemory", SRAM
 sHighscoreMagic: ds 1    ; Byte to check if initialized
 sHighscoreData:  ds HIGHSCORE_COUNT * HS_ENTRY_SIZE
+
+
+SECTION "Debug WRAM", WRAM0[$CF00]
+
+wLogFlag:   ds 1
+wGenomeSnap: ds 11*9   ; 99 bytes snapshot

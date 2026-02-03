@@ -198,6 +198,7 @@ init_genomes:
 ; The rest of the genomes are effectively discarded (ignored).
 ; ======================================================================================================
 evaluate_generation:
+    call Log_GenomeSnapshot_BeforeMutation
     ld de, wGenomeData       ; DE = Start of current family
 
     ld a, GENOME_FAMILY_COUNT
@@ -512,3 +513,35 @@ _apply_mutation_to_de:
 .force_dec:
     dec [hl]
     ret
+
+
+Log_GenomeSnapshot_BeforeMutation:
+    push af
+    push bc
+    push de
+    push hl
+
+    ld hl, GENOME_BASE    ; source genomes
+    ld de, wGenomeSnap    ; destination snapshot
+    ld bc, 11*9           ; 99 bytes
+
+.copy_loop:
+    ld a, [hli]
+    ld [de], a
+    inc de
+    dec bc
+    ld a, b
+    or c
+    jr nz, .copy_loop
+
+    ; now signal Lua to dump SNAP buffer (not the live genome)
+    ld a, [wLogFlag]
+    inc a
+    ld [wLogFlag], a
+
+    pop hl
+    pop de
+    pop bc
+    pop af
+    ret
+
