@@ -48,6 +48,18 @@ local function readSelectedGenomes()
     return bytes
 end
 
+-- Read ALL genomes (flat snapshot)
+local function readAllGenomes()
+    local bytes = {}
+    for g = 0, GENOME_COUNT - 1 do
+        local base = GENOME_BASE + g * STRUCT_SIZE
+        for i = 0, STRUCT_SIZE - 1 do
+            bytes[#bytes + 1] = readWramByte(base + i)
+        end
+    end
+    return bytes
+end
+
 local function openNewLogFile()
     -- Close old file if any
     if logFile then
@@ -117,7 +129,7 @@ emu.addEventCallback(function(cpuType)
 
     -- Trigger on change
     if currentFlag ~= lastLogFlag then
-        local bytes = readSelectedGenomes()
+        local bytes = readAllGenomes()
         writeCsvLine(bytesToCSV(bytes)) -- ONLY CSV DATA
         lastLogFlag = currentFlag
     end

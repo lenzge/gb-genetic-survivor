@@ -80,7 +80,7 @@ wEnemyData: ds ENEMY_COUNT * ENEMY_STRUCT_SIZE
 
 ; Player data
 ; ======================================================================================================
-DEF PLAYER_BASE EQU ENEMY_BASE + (ENEMY_COUNT * ENEMY_STRUCT_SIZE)
+DEF PLAYER_BASE EQU $C400 ;ENEMY_BASE + (ENEMY_COUNT * ENEMY_STRUCT_SIZE)
 
 SECTION "Player", WRAM0[PLAYER_BASE]
 wPlayerY:               ds 2    ; 16-bit world position Y (Low Byte, High Byte)
