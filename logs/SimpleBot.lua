@@ -35,7 +35,15 @@ local STATE_LEADERBOARD    = 5
 -- ----------------------------
 -- Params (may tune)
 -- ----------------------------
-local DANGER_DIST = 24
+local AVOID_DIST = 32
+local HUNT_DIST  = 64
+local MAX_FORCE   = 64 
+local AVOID_ENTER = 25
+local AVOID_EXIT  = 32     -- muss > AVOID_ENTER sein
+local FLEE_HOLD_FRAMES = 12
+
+local fleeHold = 0
+
 
 -- ----------------------------
 -- Helpers
@@ -76,32 +84,166 @@ local function read_enemy_pos(i)
     return ex, ey
 end
 
+local function clamp(v, minv, maxv)
+    if v < minv then return minv end
+    if v > maxv then return maxv end
+    return v
+end
+
+local function choose_axis_move(dx, dy, toward)
+    local ax = abs(dx)
+    local ay = abs(dy)
+
+    local preferX
+    if ax > ay then
+        preferX = true
+    elseif ay > ax then
+        preferX = false
+    else
+        preferX = (frame % 2 == 0)
+    end
+
+    if preferX then
+        -- Horizontal move preferred
+        if dx == 0 then
+            -- fallback to vertical (must be true!)
+            if dy == 0 then return { left = true } end
+            if toward then
+                return (dy < 0) and { up = true } or { down = true }
+            else
+                return (dy < 0) and { down = true } or { up = true }
+            end
+        end
+
+        if toward then
+            return (dx < 0) and { left = true } or { right = true }
+        else
+            return (dx < 0) and { right = true } or { left = true }
+        end
+    else
+        -- Vertical move preferred
+        if dy == 0 then
+            -- fallback to horizontal (must be true!)
+            if dx == 0 then return { up = true } end
+            if toward then
+                return (dx < 0) and { left = true } or { right = true }
+            else
+                return (dx < 0) and { right = true } or { left = true }
+            end
+        end
+
+        if toward then
+            return (dy < 0) and { up = true } or { down = true }
+        else
+            return (dy < 0) and { down = true } or { up = true }
+        end
+    end
+end
+
 local function decide_movement(px, py)
     local bestDist = 999999
     local bestDx, bestDy = 0, 0
 
+    -- Avoid aggregation
+    local sumX, sumY = 0, 0
+    local pressX, pressY = 0, 0     -- how much "pressure" exists on each axis (even if it cancels)
+    local upPress, downPress = 0, 0 -- to pick vertical direction when escaping orthogonally
+    local leftPress, rightPress = 0, 0
+    local avoidCount = 0
+
     for i = 0, ENEMY_COUNT - 1 do
         local ex, ey = read_enemy_pos(i)
-        local dx = ex - px
-        local dy = ey - py
-        local dist = abs(dx) + abs(dy)
-        if dist < bestDist then
-            bestDist = dist
-            bestDx, bestDy = dx, dy
+        if ex ~= nil and ey ~= nil then
+            local dx = ex - px
+            local dy = ey - py
+            local dist = abs(dx) + abs(dy)
+
+            if dist < bestDist then
+                bestDist = dist
+                bestDx, bestDy = dx, dy
+            end
+
+            if dist > 0 and dist <= AVOID_ENTER then
+                local w = (AVOID_ENTER - dist) + 1
+
+                -- Repulsion vector (dominant axis, 4-way friendly)
+                if abs(dx) >= abs(dy) then
+                    -- enemy right -> push left; enemy left -> push right
+                    sumX = sumX - (dx > 0 and w or -w)
+                    pressX = pressX + w
+                    if dx > 0 then rightPress = rightPress + w else leftPress = leftPress + w end
+                else
+                    -- enemy below -> push up; enemy above -> push down
+                    sumY = sumY - (dy > 0 and w or -w)
+                    pressY = pressY + w
+                    if dy > 0 then downPress = downPress + w else upPress = upPress + w end
+                end
+
+                avoidCount = avoidCount + 1
+            end
         end
     end
 
-    if bestDist < DANGER_DIST then
-        -- Move away from the nearest enemy
-        if abs(bestDx) > abs(bestDy) then
-            return (bestDx < 0) and { right = true } or { left = true }
+    if avoidCount > 0 then
+        fleeHold = FLEE_HOLD_FRAMES
+    end
+
+    if fleeHold > 0 or bestDist <= AVOID_EXIT then
+        if fleeHold > 0 then fleeHold = fleeHold - 1 end
+
+        -- Normal case: vector not cancelled -> follow it
+        if sumX ~= 0 or sumY ~= 0 then
+            if abs(sumX) > abs(sumY) then
+                return (sumX > 0) and { right = true } or { left = true }
+            else
+                return (sumY > 0) and { down = true } or { up = true }
+            end
+        end
+
+        -- Symmetry case: vector cancelled, but pressure exists.
+        -- If pressure is mostly horizontal (left+right), escape vertically, and vice versa.
+        if pressX > pressY then
+            -- escape vertically: choose direction with LESS pressure
+            if upPress < downPress then
+                return { up = true }
+            elseif downPress < upPress then
+                return { down = true }
+            else
+                -- perfect tie: alternate
+                return (frame % 2 == 0) and { up = true } or { down = true }
+            end
         else
-            return (bestDy < 0) and { down = true } or { up = true }
+            -- escape horizontally: choose direction with LESS pressure
+            if leftPress < rightPress then
+                return { left = true }
+            elseif rightPress < leftPress then
+                return { right = true }
+            else
+                return (frame % 2 == 0) and { left = true } or { right = true }
+            end
         end
     end
 
-    return { up = true }
+    -- Edge-case: same position
+    if bestDist == 0 then
+        if (frame % 4) == 0 then return { left = true } end
+        if (frame % 4) == 1 then return { right = true } end
+        if (frame % 4) == 2 then return { up = true } end
+        return { down = true }
+    end
+
+    -- Hunt (safe)
+    if bestDist <= HUNT_DIST then
+        return choose_axis_move(bestDx, bestDy, true)
+    end
+
+    -- Roam (4-way only)
+    return ((frame % 120) < 60) and { left = true } or { right = true }
 end
+
+
+
+
 -- ----------------------------
 -- MAIN
 -- ----------------------------
