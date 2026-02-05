@@ -60,6 +60,33 @@ local function readAllGenomes()
     return bytes
 end
 
+-- Build CSV header matching your struct layout (11 bytes)
+local function buildCsvHeader()
+    local fields = {
+        "index",         -- OFF_GENOME_INDEX (0)
+        "speed",         -- OFF_GENOME_GENE_SPEED (1)
+        "max_hp",        -- OFF_GENOME_GENE_MAX_HP (2)
+        "damage",        -- OFF_GENOME_GENE_DAMAGE (3)
+        "gene_a",        -- OFF_GENOME_GENE_A (4)
+        "gene_b",        -- OFF_GENOME_GENE_B (5)
+        "gene_c",        -- OFF_GENOME_GENE_C (6)
+        "tile",          -- OFF_GENOME_GENE_TILE (7)
+        "fitness_count", -- OFF_GENOME_FITNESS_COUNT (8)
+        "fitness_sum_lo",-- OFF_GENOME_FITNESS_SUM low byte (9)
+        "fitness_sum_hi" -- OFF_GENOME_FITNESS_SUM high byte (10)
+    }
+
+    local cols = {}
+    for g = 0, GENOME_COUNT - 1 do
+        for _, f in ipairs(fields) do
+            cols[#cols + 1] = string.format("g%d_%s", g, f)
+        end
+    end
+
+    return table.concat(cols, ",")
+end
+
+
 local function openNewLogFile()
     -- Close old file if any
     if logFile then
@@ -73,6 +100,12 @@ local function openNewLogFile()
     local path = LOG_DIR .. stamp .. ".csv"
 
     logFile = io.open(path, "w")
+    if logFile then
+        -- Header line (first line of the file)
+        logFile:write(buildCsvHeader() .. "\n")
+        logFile:flush()
+    end
+
 
     -- Reset flag-tracking so first frame after restart just initializes
     lastLogFlag = nil
@@ -90,6 +123,7 @@ local function writeCsvLine(line)
     logFile:write(line .. "\n")
     logFile:flush()
 end
+
 
 -- ----------------------------
 -- Start: always create a fresh file when script runs
