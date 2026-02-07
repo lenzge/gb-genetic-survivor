@@ -23,7 +23,20 @@ Random8:
     ld [wRandomSeed], a   ; Store new seed
     pop bc                ; Restore BC register
     ret
-
+    
+; wRandomSeed must never be 0
+Random8_LFSR:
+    ld a, [wRandomSeed]
+    or a
+    jr nz, .nz
+    ld a, $A5          ; fallback seed if 0
+.nz:
+    srl a              ; shift right, LSB -> carry
+    jr nc, .no_xor
+    xor $B8            ; polynomial mask (one common choice)
+.no_xor:
+    ld [wRandomSeed], a
+    ret
 
 
 ; Random4

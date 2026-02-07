@@ -450,14 +450,13 @@ mutate_genome:
 ; Helper: Mutates the genome at DE
 ; ----------------------------------------------------------------------
 _apply_mutation_to_de:
-    call Random8
-
-    bit 7, a        ; 50% chance to mutate stats vs params
-    jr nz, .mutate_params
+    call Random8_LFSR        ; 50% chance to mutate stats vs params
+    bit 7, a
+    jr z, .mutate_params
     
 .mutate_stats:
     ; Pick Stat to Mutate (0=Speed, 1=HP, 2=Damage)
-    call Random4
+    call Random8_LFSR
     and 3
     cp 3
     jr z, .mutate_stats     ; Retry if 3
@@ -480,7 +479,7 @@ _apply_mutation_to_de:
 
 .mutate_params:
     ; Mutate A, B, or C
-    call Random4
+    call Random8_LFSR
     and 3
     cp 3
     jr z, .mutate_params
@@ -502,7 +501,7 @@ _apply_mutation_to_de:
     jr z, .force_dec
     
     ; Random inc/dec
-    call Random4
+    call Random8_LFSR
     bit 0, a
     jr nz, .force_dec
     
@@ -523,7 +522,7 @@ Log_GenomeSnapshot_BeforeMutation:
 
     ld hl, GENOME_BASE    ; source genomes
     ld de, wGenomeSnap    ; destination snapshot
-    ld bc, 11*9           ; 99 bytes
+    ld bc, 99           ; 99 bytes
 
 .copy_loop:
     ld a, [hli]
