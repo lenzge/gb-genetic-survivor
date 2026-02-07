@@ -154,7 +154,7 @@ sHighscoreMagic: ds 1    ; Byte to check if initialized
 sHighscoreData:  ds HIGHSCORE_COUNT * HS_ENTRY_SIZE
 
 
-SECTION "Debug WRAM", WRAM0[$CF00]
+SECTION "Debug WRAM", WRAM0[$C800]
 
 wLogFlag:   ds 1
-wGenomeSnap: ds 11*9   ; 99 bytes snapshot
+wGenomeSnap: ds 99   ; 99 bytes snapshot

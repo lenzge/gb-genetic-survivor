@@ -4,8 +4,8 @@
 -- ----------------------------
 -- Configuration
 -- ----------------------------
-local LOG_FLAG     = 0xCF00      -- wLogFlag absolute WRAM address
-local GENOME_BASE  = 0xCF01      -- wGenomeSnap absolute WRAM address (99 bytes after wLogFlag)
+local LOG_FLAG     = 0xC800      -- wLogFlag absolute WRAM address
+local GENOME_BASE  = 0xC801      -- wGenomeSnap absolute WRAM address (99 bytes after wLogFlag)
 local STRUCT_SIZE  = 11
 local GENOME_COUNT = 9
 
