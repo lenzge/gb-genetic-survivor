@@ -1,15 +1,14 @@
 SECTION "Gameplay State", ROM0
 
-; ======================================================================================================
+
 ; INITIALIZATION & RELOAD LOGIC
-; ======================================================================================================
 
 init_gameplay_state:
 ; ======================================================================================================
 ; FUNCTION: Hard Reset
-; DESCRIPTION: Call this ONLY when starting a brand new game (Title Screen -> Game).
-;              It wipes all player stats, level, XP, and resets the timer.
-; ======================================================================================================
+; DESCRIPTION: Call this ONLY when starting a brand new game (Title Screen -> Game)
+;              It wipes all player stats, level, XP, and resets the timer
+
     
     ; 1. Turn off LCD to prevent visual glitches while loading data
     call stop_lcd_safe
@@ -75,7 +74,7 @@ reload_gameplay_state:
 ; DESCRIPTION: Call this when returning from the Upgrade Screen.
 ;              It keeps Player HP, XP, and Level intact, but reloads the
 ;              VRAM tiles and maps because the Upgrade Screen overwrote them.
-; ======================================================================================================
+
     call stop_lcd_safe
 
 reload_gameplay_data:
@@ -196,9 +195,8 @@ reload_gameplay_data:
     ret
 
 
-; ======================================================================================================
+
 ; MAIN GAME LOOP
-; ======================================================================================================
 
 update_gameplay_state:
 ; ======================================================================================================
@@ -289,9 +287,8 @@ update_gameplay_state:
     ret
 
 
-; ======================================================================================================
+
 ; HELPER FUNCTIONS
-; ======================================================================================================
 
 Gameplay_HandleDeath:
     call stop_music         ; Silence audio
@@ -308,12 +305,14 @@ Gameplay_HandleDeath:
     call init_leaderboard
     ret
 
+
 Gameplay_HandleHighscore:
     ; If Highscore, go to Name Entry screen
     ld a, STATE_NAME_ENTRY
     ld [wGameState], a
     call init_name_entry
     ret
+
 
 PerformLevelUp:
     ; --- 1. Calculate XP Overflow ---
@@ -369,7 +368,6 @@ draw_hud:
 ; Draws the HP Bar and XP Bar into the Window Layer
 ; NOTE: This writes directly to VRAM ($9C00+). To prevent graphical glitches ("Snow"),
 ; we check the STAT register to ensure we only write when the GPU is NOT accessing VRAM.
-; ======================================================================================================
 
     ; --- HP BAR ---
     ; Calculate how many "Full Heart" tiles (10 HP = 1 Tile)
@@ -509,7 +507,7 @@ update_keys:
 ; ======================================================================================================    
 ; Reads the Joypad register ($FF00 / rP1) to get button states.
 ; The Game Boy reads directional keys and button keys separately by switching lines.
-; ======================================================================================================
+
 
 ; 1. Poll Action Buttons (A, B, Select, Start)
     ld a, P1F_GET_BTN

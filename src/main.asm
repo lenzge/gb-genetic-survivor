@@ -22,7 +22,7 @@ INCLUDE "leaderboard_state.asm"
 
 ; --- VBlank Interrupt Vector ($0040) ---
 ; The Game Boy hardware automatically jumps to this address 
-; every time the VBlank phase starts (approx. 59.7 times per second).
+; every time the VBlank phase starts (approx. 59.7 times per second)
 SECTION "VBlank Interrupt", ROM0[$0040]
     jp VBlankHandler
 
@@ -53,34 +53,34 @@ SECTION "Header", ROM0[$0100]
 entry_point:
 
     ; --- 1. Init Stack Pointer (CRITICAL) ---
-    ; The Stack Pointer (SP) determines where 'push', 'pop', 'call', and 'ret' store data.
-    ; We set it to the top of WRAM ($DFFF). The stack grows downwards.
-    ; Without this, any subroutine call would crash the game immediately.
+    ; The Stack Pointer (SP) determines where 'push', 'pop', 'call', and 'ret' store data
+    ; We set it to the top of WRAM ($DFFF). The stack grows downwards
+    ; Without this, any subroutine call would crash the game immediately
     ld sp, $DFFF
 
 
     ; --- 2. Setup DMA Transfer ---
-    ; We cannot write to OAM (Sprite Memory) directly during gameplay.
+    ; We cannot write to OAM (Sprite Memory) directly during gameplay
     ; We must use a DMA transfer routine. This routine MUST run from HRAM (High RAM),
-    ; because the ROM/WRAM is inaccessible during the transfer.
+    ; because the ROM/WRAM is inaccessible during the transfer
     call InitDMA
 
 
     ; --- 3. Initialize Memory & Subsystems ---
     
     ; Highscore / Save Memory
-    ; Checks if the SRAM contains valid data ("Magic Byte"). If not, it formats it.
+    ; Checks if the SRAM contains valid data ("Magic Byte"). If not, it formats it
     call init_highscore_memory
 
     ; Audio Driver
-    ; Resets sound registers and prepares the engine.
+    ; Resets sound registers and prepares the engine
     call init_audio
 
 
     ; --- 4. Enable VBlank Interrupt (THE HEARTBEAT) ---
     ; We need the VBlank interrupt for two reasons:
-    ; 1. Music Stability: To play music at a constant speed regardless of game lag.
-    ; 2. Power Saving: To use the 'halt' instruction, which waits for this interrupt.
+    ; 1. Music Stability: To play music at a constant speed regardless of game lag
+    ; 2. Power Saving: To use the 'halt' instruction, which waits for this interrupt
     
     ld a, IEF_VBLANK
     ldh [rIE], a    ; Write to Interrupt Enable Register (Enable VBlank bit)
@@ -107,12 +107,12 @@ entry_point:
 main_loop:
     
     ; --- Read Input ---
-    ; Updates wCurKeys and wNewKeys. 
-    ; Must be called once per frame before state updates.
+    ; Updates wCurKeys and wNewKeys
+    ; Must be called once per frame before state updates
     call update_keys
 
     ; --- State Machine ---
-    ; Check the current Game State ID and jump to the corresponding logic.
+    ; Check the current Game State ID and jump to the corresponding logic
     ld a, [wGameState]
 
     cp STATE_TITLE_SCREEN
@@ -184,8 +184,8 @@ VBlankHandler:
     jr z, .no_sfx_request
     
     ; --- HANDLE REQUEST ---
-    ; We are inside an interrupt, so no other interrupt can disturb us here.
-    ; It is 100% safe to write to sound registers now.
+    ; We are inside an interrupt, so no other interrupt can disturb us here
+    ; It is 100% safe to write to sound registers now
     
     push af             ; Save SFX ID (A) to stack
     xor a
