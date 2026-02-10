@@ -8,9 +8,9 @@ init_upgrade_state:
     ; Turn off LCD first to prevent visual glitches/freezes visible to player
     call stop_lcd_safe
 
-    ; --- AUDIO STOP ---
-    ; This stops the driver from ticking but keeps the song position in RAM.
-    call stop_music
+    ; --- AUDIO FILTER ---
+    ; Keep the gameplay track running, but quieter and muffled.
+    call apply_upgrade_filter
 
     ; --- RNG INJECTION (Entropy) ---
     ; Mix the current hardware timer (rDIV) into the seed.
@@ -374,10 +374,8 @@ exit_upgrade_state:
     ld a, SFX_UPGRADE_PICK
     call request_sfx
 
-    ; IMPORTANT: Resume Music!
-    ; This sets the wMusicActive Flag back to 1,
-    ; so the Interrupt in Gameplay State continues playing.
-    call resume_music
+    ; Restore normal gameplay audio.
+    call clear_upgrade_filter
 
     ret
 

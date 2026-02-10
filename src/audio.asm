@@ -168,6 +168,26 @@ resume_music:
     ret
 
 
+apply_upgrade_filter:
+; ======================================================================================================
+    ; Reduce master volume and mute CH4 for a softer, muffled feel.
+    ld a, $22
+    ldh [rNR50], a
+    ld a, $77
+    ldh [rNR51], a
+    ret
+
+
+clear_upgrade_filter:
+; ======================================================================================================
+    ; Restore full volume and channel routing.
+    ld a, $77
+    ldh [rNR50], a
+    ld a, $FF
+    ldh [rNR51], a
+    ret
+
+
 
 play_sfx:
 ; ======================================================================================================
