@@ -351,12 +351,32 @@ play_sfx:
     ret
     
 .sfx_game_over:
-    ld a, 60
+    ; Dramatic, longer game over: descending tone + noise tail.
+    call stop_music
+    xor a
+    ld [wAudioPauseTimer], a
+
+    ld a, 120
+    ld [wSFXTimerCH1], a
+    ld a, 120
     ld [wSFXTimerCH4], a
 
+    ; CH1: slow downward sweep
+    ld a, %01111011
+    ldh [rNR10], a
+    ld a, %10000000
+    ldh [rNR11], a
+    ld a, %11100010
+    ldh [rNR12], a
+    ld a, %11000000
+    ldh [rNR13], a
+    ld a, %10000110
+    ldh [rNR14], a
+
+    ; CH4: long noise tail
     ld a, $20
     ldh [rNR41], a
-    ld a, $F4
+    ld a, $F3
     ldh [rNR42], a
     ld a, $73
     ldh [rNR43], a
