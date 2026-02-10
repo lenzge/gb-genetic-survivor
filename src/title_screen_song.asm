@@ -1,6 +1,9 @@
 
 SECTION "title_screen_song Song Data", ROMX
 
+; Imported from HUGETracker samples
+;;; Downloaded from https://github.com/SuperDisk/hUGETracker/releases
+
 title_screen_song::
 db 5
 dw title_order_cnt

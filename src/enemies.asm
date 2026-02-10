@@ -229,7 +229,7 @@ SpawnSingleEnemy:
 
     call Random8
     
-    ; --- NEW: Mix in rDIV for extra entropy ---
+    ; --- Mix in rDIV for extra entropy ---
     ld b, a
     ld a, [rDIV]
     xor b
@@ -586,7 +586,7 @@ SpawnSingleEnemy:
     ret
 
 
-; NEW: Speed = Frames to WAIT between moves
+; Speed = Frames to WAIT between moves
 ; Table maps Random Index (0-3) to Wait Frames
 ; 0 -> Slowest (High wait time)
 ; 3 -> Fastest (Low wait time)
@@ -640,12 +640,12 @@ update_enemies:
     push bc                 ; Save Loop Counter
     push hl                 ; Push 1# Enemy Pointer
 
-    ; --- NEW: Check Distance & Respawn if too far ---
+    ; --- Check Distance & Respawn if too far ---
     call check_distance_despawn
     
     ; Note: HL is preserved by the call, pointing to Enemy Start
     
-    ; --- NEW: Update Invincibility Timer (Offset 15) ---
+    ; --- Update Invincibility Timer (Offset 15) ---
     push hl                 
     ld bc, OFF_ENEMY_INV_TIMER
     add hl, bc              ; Point to InvTimer
@@ -1296,7 +1296,7 @@ update_enemies:
     ld e, l                 ; DE = Enemy Pointer
 
 
-    ; --- NEW: Activate Respawn Mode ---
+    ; --- Activate Respawn Mode ---
     ld a, 1                 ; A=1 triggers Directional Respawn Logic
     call SpawnSingleEnemy   ; Respawns enemy
     
@@ -1320,12 +1320,12 @@ update_enemies:
 
 
 
-; ======================================================================================================
-; NEW: DISTANCE CHECK & RECYCLE (FIXED & STACK SAFE)
-; Checks if the enemy is too far from the player.
-; If so, SAVES ITS FITNESS and immediately recycles it into a new enemy.
-; ======================================================================================================
+
+; DISTANCE CHECK & RECYCLE (FIXED & STACK SAFE)
+; Checks if the enemy is too far from the player
+; If so, SAVES ITS FITNESS and immediately recycles it into a new enemy
 check_distance_despawn:
+; ======================================================================================================    
     push hl
     push bc
     push de
@@ -1825,7 +1825,7 @@ ai_chaser_update:
     ld [hl], a
     APPLY_MOVE_Y   ; Do 1 additional step in Y Direction
 
-    ; --- NEW: Diagonale Strafe ---
+    ; --- Diagonale Strafe ---
     ; We moved in X (always in dx_dominant) and now also in Y
     ; Thats a diagonal step, we have to slow enemies
     push hl
@@ -1963,7 +1963,7 @@ draw_enemies:
                          
                             ; If alive, go on
 
-; --- NEW: BLINK LOGIC (Hit Flash) -----------------------------------------------------------------
+; --- BLINK LOGIC (Hit Flash) -----------------------------------------------------------------
     ; Check if Invincibility Timer is active and blink
     ; Optimization: Removed useless push/pop hl. HL is not used after this until next load.
     ld hl, OFF_ENEMY_INV_TIMER
@@ -2202,11 +2202,10 @@ draw_enemies:
     ret
 
 
-; ======================================================================================================
-; LOOKUP TABLES
-; ======================================================================================================
 
+; LOOKUP TABLES
 RespawnDirTable:
+; ======================================================================================================    
     ; Signed offsets for 8 directions (Distance approx 110px)
     ; Order: Y Offset, X Offset
     

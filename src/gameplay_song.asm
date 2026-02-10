@@ -1,6 +1,10 @@
 
 SECTION "gameplay_song Song Data", ROMX
 
+
+; Imported from HUGETracker samples
+;;; Downloaded from https://github.com/SuperDisk/hUGETracker/releases
+
 gameplay_song::
 db 3
 dw game_order_cnt

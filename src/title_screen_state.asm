@@ -214,7 +214,7 @@ update_title_screen:
     ; --- Init Game when start is pressed --------------------------------------------------------------
 .start_pressed:
     ; --- PLAY SFX ---
-    ld a, SFX_UI_SELECT
+    ld a, SFX_UPGRADE_PICK
     call request_sfx
 
     ; 2. START GAMEPLAY MUSIC

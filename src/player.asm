@@ -28,7 +28,7 @@ update_player:
 
     ; --- 1. DIRECTION CALCULATION (Visuals) -----------------------------------------------------------
     ; Determines wPlayerDir (0-7) and wPlayerFacing (Flip) for sprites
-    ; We do this EVERY frame for responsive turning, even if movement is delayed.
+    ; We do this EVERY frame for responsive turning, even if movement is delayed
     ld a, [wCurKeys]
     and PADF_LEFT | PADF_RIGHT | PADF_UP | PADF_DOWN
     jp z, .anim_logic   ; If no movement keys, skip logic

@@ -1,13 +1,13 @@
 SECTION "GenomeCode", ROM0
 
-; ======================================================================================================
+
 ; init_genomes
 ; Initializes ALL genomes in the wGenomeData block.
 ; 1. Iterates through each Family.
 ; 2. Generates a random "Leader" for the first slot of the family.
 ; 3. Copies and mutates the Leader into the remaining slots of the family.
-; ======================================================================================================
 init_genomes:
+; ======================================================================================================    
     ld de, wGenomeData       ; Start of Genome Data
     
     ld a, GENOME_FAMILY_COUNT
@@ -192,12 +192,13 @@ init_genomes:
 .done:
     ret
 
-; ======================================================================================================
+
+
 ; evaluate_generation
 ; Finds the genome with the highest fitness inside a family and moves it to the first slot of the family.
 ; The rest of the genomes are effectively discarded (ignored).
-; ======================================================================================================
 evaluate_generation:
+; ======================================================================================================    
     ld de, wGenomeData       ; DE = Start of current family
 
     ld a, GENOME_FAMILY_COUNT
@@ -329,16 +330,17 @@ evaluate_generation:
     
     ret
 
-; ======================================================================================================
+
+    
 ; mutate_genome
 ; Takes the best genome (at wGenomeData) and creates mutated copies
 ; in the remaining slots.
-; ======================================================================================================
-; ======================================================================================================
+
 ; mutate_genome
 ; Mutates the N-1 members of each family, basing them on the 1st member (Leader).
-; ======================================================================================================
+
 mutate_genome:
+; ======================================================================================================    
     ld hl, wGenomeData       ; HL = Source (Leader of Family 0)
     
     ld a, GENOME_FAMILY_COUNT

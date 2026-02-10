@@ -168,13 +168,33 @@ resume_music:
     ret
 
 
+apply_upgrade_filter:
+; ======================================================================================================
+    ; Reduce master volume and mute CH4 for a softer, muffled feel.
+    ld a, $22
+    ldh [rNR50], a
+    ld a, $77
+    ldh [rNR51], a
+    ret
+
+
+clear_upgrade_filter:
+; ======================================================================================================
+    ; Restore full volume and channel routing.
+    ld a, $77
+    ldh [rNR50], a
+    ld a, $FF
+    ldh [rNR51], a
+    ret
+
+
 
 play_sfx:
 ; ======================================================================================================
     cp SFX_UI_SWITCH
     jp z, .sfx_ui_switch
     cp SFX_UI_SELECT
-    jp z, .sfx_ui_select
+    jp z, .sfx_upgrade_pick
     cp SFX_HIT_ENEMY
     jp z, .sfx_hit_enemy
     cp SFX_HIT_PLAYER
@@ -192,7 +212,7 @@ play_sfx:
 
 
 
-; --- SFX Definitions ----------------------------------------------------------------------------------
+; --- SFX DEFINITIONS ---
 
 .sfx_hit_player: 
 ; ======================================================================================================
@@ -287,20 +307,7 @@ play_sfx:
     ret
 
 .sfx_ui_select:
-    ld a, 20
-    ld [wSFXTimerCH1], a
-    
-    xor a
-    ldh [rNR10], a
-    ld a, $80
-    ldh [rNR11], a
-    ld a, $F2
-    ldh [rNR12], a
-    ld a, $F0
-    ldh [rNR13], a
-    ld a, $87
-    ldh [rNR14], a
-    ret
+    jp .sfx_upgrade_pick
 
 .sfx_hit_enemy:
     ld a, 8
@@ -331,12 +338,32 @@ play_sfx:
     ret
     
 .sfx_game_over:
-    ld a, 60
+    ; Dramatic, longer game over: descending tone + noise tail.
+    call stop_music
+    xor a
+    ld [wAudioPauseTimer], a
+
+    ld a, 120
+    ld [wSFXTimerCH1], a
+    ld a, 120
     ld [wSFXTimerCH4], a
 
+    ; CH1: slow downward sweep
+    ld a, %01111011
+    ldh [rNR10], a
+    ld a, %10000000
+    ldh [rNR11], a
+    ld a, %11100010
+    ldh [rNR12], a
+    ld a, %11000000
+    ldh [rNR13], a
+    ld a, %10000110
+    ldh [rNR14], a
+
+    ; CH4: long noise tail
     ld a, $20
     ldh [rNR41], a
-    ld a, $F4
+    ld a, $F3
     ldh [rNR42], a
     ld a, $73
     ldh [rNR43], a

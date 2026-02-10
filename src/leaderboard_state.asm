@@ -431,8 +431,8 @@ get_char_ptr:
 
 draw_name_entry_visuals:
 ; ======================================================================================================
-    ; Draws the "AAA" name and the cursor arrow.
-    ; Includes fixes to protect Register A during VRAM waits.
+    ; Draws the "AAA" name and the cursor arrow
+    ; Includes fixes to protect Register A during VRAM waits
 
     ; 1. Draw the 3 characters
     ld hl, $9800 + (32 * 9) + 8
@@ -479,9 +479,9 @@ draw_name_entry_visuals:
     ld a, TILE_SPACE
 
 .draw_1:
-    push af             ; FIX: Save A
+    push af             ; Save A
     call wait_vram
-    pop af              ; FIX: Restore A
+    pop af              ; Restore A
     ld [hli], a
 
 
@@ -497,9 +497,9 @@ draw_name_entry_visuals:
     ld a, TILE_SPACE
 
 .draw_2:
-    push af             ; FIX: Save A
+    push af             ; Save A
     call wait_vram
-    pop af              ; FIX: Restore A
+    pop af              ; Restore A
     ld [hl], a
 
     ret
@@ -583,14 +583,14 @@ init_leaderboard:
 
 update_leaderboard:
 ; ======================================================================================================
-    ; Waits for input on the Leaderboard screen.
+    ; Waits for input on the Leaderboard screen
     ; Input read in main_loop
     
     ld a, [wNewKeys]
     and PADF_START
     jr z, .wait
     
-    ld a, SFX_UI_SELECT
+    ld a, SFX_UPGRADE_PICK
     call request_sfx
     
     call load_title_music
@@ -600,8 +600,7 @@ update_leaderboard:
     call init_title_screen
     
 .wait:
-    ; --- AUDIO FIX & SYNC ---
-    ; REMOVED: call update_audio
+    ; --- AUDIO SYNC ---
     
     ; Wait for VBlank
     halt
