@@ -194,7 +194,7 @@ play_sfx:
     cp SFX_UI_SWITCH
     jp z, .sfx_ui_switch
     cp SFX_UI_SELECT
-    jp z, .sfx_ui_select
+    jp z, .sfx_upgrade_pick
     cp SFX_HIT_ENEMY
     jp z, .sfx_hit_enemy
     cp SFX_HIT_PLAYER
@@ -307,20 +307,7 @@ play_sfx:
     ret
 
 .sfx_ui_select:
-    ld a, 20
-    ld [wSFXTimerCH1], a
-    
-    xor a
-    ldh [rNR10], a
-    ld a, $80
-    ldh [rNR11], a
-    ld a, $F2
-    ldh [rNR12], a
-    ld a, $F0
-    ldh [rNR13], a
-    ld a, $87
-    ldh [rNR14], a
-    ret
+    jp .sfx_upgrade_pick
 
 .sfx_hit_enemy:
     ld a, 8

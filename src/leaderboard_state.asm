@@ -590,7 +590,7 @@ update_leaderboard:
     and PADF_START
     jr z, .wait
     
-    ld a, SFX_UI_SELECT
+    ld a, SFX_UPGRADE_PICK
     call request_sfx
     
     call load_title_music
