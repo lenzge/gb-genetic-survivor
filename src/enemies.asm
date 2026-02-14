@@ -675,18 +675,6 @@ update_enemies:
     inc [hl]                ; Increment State
     ld a, [hl]              ; Load new state for check
     pop hl                  ; Restore Base
-
-    /* ; --- UPDATE FITNESS BY TIME (Seconds Survived) ---
-    and 63                  ; Check every ~1 second (64 frames)
-    jr nz, .skip_fitness_time
-    
-    push hl                 ; Save Base
-    ld bc, OFF_ENEMY_FIT
-    add hl, bc
-    inc [hl]                ; Increment Fitness by 1 each Seconds Survived
-    pop hl                  ; Restore Base
-    
-    .skip_fitness_time: */
     
     ; --- UPDATE TARGET POSITION (Buffer Player Position) ---
     push hl                 ; Save Base
@@ -1099,7 +1087,7 @@ update_enemies:
     
     ; --- MOVE ---
     push hl                 ; Save Enemy Pointer (Base)
-    call ai_chaser_update
+    call movement_update
     pop hl                  ; Restore Enemy Pointer (Base)
 
     ; --- FITNESS BY DISTANCE TO PLAYER ---
@@ -1509,10 +1497,9 @@ check_distance_despawn:
     ret
 
 
-; AI TYPE 0: CHASER
 ; Moves straight towards the player using Bresenham
 ; Input: HL = Pointer to Enemy Struct (Start)
-ai_chaser_update:
+movement_update:
 ; ======================================================================================================
     ; HL points to Enemydata Start (Y Low)
 
@@ -1761,7 +1748,7 @@ ai_chaser_update:
 ; -----------------------
 ; HL Stack: [Signed dx]
 ;           [Signed dy]
-;           [Ret ai_chaser_update]
+;           [Ret movement_update]
 ;           [Enemy Ptr]
 ;           [Counter]
 
@@ -1784,7 +1771,7 @@ ai_chaser_update:
 
     APPLY_MOVE_X   ; Move 1 step in X direction (Simple Pixel)
     
-    ; --- FIX: Check High Byte of dx ---
+    ; --- Check High Byte of dx ---
     ld a, d
     or a
     jp nz, .ai_ret      ; If dx > 255, skip error accum
@@ -1795,7 +1782,7 @@ ai_chaser_update:
 
     ; HL Stack: [Signed dx]
     ;           [Signed dy]
-    ;           [Ret ai_chaser_update]
+    ;           [Ret movement_update]
     ;           [Enemy Ptr]             <-- Enemy Ptr is at SP+6
     ;           [Counter]
     ; BC = abs(dy)
@@ -1825,7 +1812,7 @@ ai_chaser_update:
     ld [hl], a
     APPLY_MOVE_Y   ; Do 1 additional step in Y Direction
 
-    ; --- NEW: Diagonale Strafe ---
+    ; --- Diagonal Punishment ---
     ; We moved in X (always in dx_dominant) and now also in Y
     ; Thats a diagonal step, we have to slow enemies
     push hl
@@ -1839,7 +1826,7 @@ ai_chaser_update:
     ld l, a                 ; HL = Enemy Start Address
     ld bc, OFF_ENEMY_MOVE_TIMER
     add hl, bc              ; HL = Move Timer Address
-    inc [hl]                ; Timer + 1 (Gegner muss 1 Frame länger warten)
+    inc [hl]                ; Timer + 1 (Wait one frame longer)
     pop hl
 
     jp .ai_ret          ; Done! clean up stack
@@ -1849,7 +1836,7 @@ ai_chaser_update:
     .dy_dominant:
     APPLY_MOVE_Y
     
-    ; --- FIX: Check High Byte of dy ---
+    ; --- Check High Byte of dy ---
     ld a, b
     or a
     jp nz, .ai_ret      ; If dy > 255, skip error accum
@@ -1875,7 +1862,7 @@ ai_chaser_update:
     ld [hl], a
     APPLY_MOVE_X
 
-    ; --- NEw: Diagonale Strafe (see above)---
+    ; --- Diagonal Punishment (see above)---
     push hl
     ld hl, sp+6             
     ld a, [hli]
@@ -1883,7 +1870,7 @@ ai_chaser_update:
     ld l, a                 
     ld bc, OFF_ENEMY_MOVE_TIMER
     add hl, bc
-    inc [hl]                ; Timer + 1 (Strafe for diagonalen Step)
+    inc [hl]                ; Timer + 1 (Punishment for diagonal Step)
     pop hl
 
     jp .ai_ret
@@ -2134,7 +2121,7 @@ draw_enemies:
     ld [hli], a         ; Write Attribute to OAM and increment hl to be ready for next enemy
     
     ; --- Advance DE to next enemy ---
-    ; DE is at Offset 15. Next is at Offset 24 (relative to start).
+    ; DE is at Offset 15. Next is at Offset 25.
     ; So we need to add 10 (25 - 15).
     ld a, e
     add 10

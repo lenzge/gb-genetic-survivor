@@ -501,7 +501,7 @@ _apply_mutation_to_de:
     jr z, .force_dec
     
     ; Random inc/dec
-    call Random8_LFSR
+    call Random8
     bit 0, a
     jr nz, .force_dec
     
