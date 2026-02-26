@@ -2,207 +2,209 @@ INCLUDE "hardware.inc"
 INCLUDE "constants.inc"
 INCLUDE "memory.asm"
 INCLUDE "utils.asm"
+INCLUDE "audio.asm"
+INCLUDE "text_engine.asm"
+INCLUDE "graphics.asm"
+INCLUDE "genomes.asm"
 INCLUDE "enemies.asm"
 INCLUDE "player.asm"
 INCLUDE "camera.asm"
+INCLUDE "weapon.asm"
+INCLUDE "title_screen_state.asm"
+INCLUDE "upgrade_state.asm"
+INCLUDE "gameplay_state.asm"
+INCLUDE "leaderboard_state.asm"
 
+
+; ======================================================================================================
+; INTERRUPT VECTORS
+; ======================================================================================================
+
+; --- VBlank Interrupt Vector ($0040) ---
+; The Game Boy hardware automatically jumps to this address 
+; every time the VBlank phase starts (approx. 59.7 times per second)
+SECTION "VBlank Interrupt", ROM0[$0040]
+    jp VBlankHandler
+
+
+
+; ======================================================================================================
+; CARTRIDGE HEADER
+; ======================================================================================================
 SECTION "Header", ROM0[$0100]
 
     jp entry_point
-    ds $150 - @, 0 ; Make room for the header
+
+    ; Padding until $0147 
+    ds $147 - @, 0 
+
+    ; Cartridge Configuration
+    db $03          ; $0147: Cartridge Type (MBC1 + RAM + BATTERY)
+    db $00          ; $0148: ROM Size (0 = 32KB, Standard)
+    db $02          ; $0149: RAM Size (2 = 8KB)
+
+    ; Padding until $0150 
+    ds $150 - @, 0
 
 
-SECTION "Main", ROM0[$0150]
-
+; ======================================================================================================
+; PROGRAM ENTRY POINT
+; ======================================================================================================
 entry_point:
-    ; --- Wait until current frame ends ---
-.wait_vblank:
-    ld a, [rLY] ; Read current scanline
-    cp 144 ; Compare with 144 (start of VBlank) -> sets carry if LY < 144
-    jr c, .wait_vblank ; If carry is set, we are still in visible frame, so wait
 
-    ; --- Wait for user input to generate random seed ---
-    ; Keep updating seed with DIV until START is pressed
-    call wait_for_start
+    ; --- 1. Init Stack Pointer (CRITICAL) ---
+    ; The Stack Pointer (SP) determines where 'push', 'pop', 'call', and 'ret' store data
+    ; We set it to the top of WRAM ($DFFF). The stack grows downwards
+    ; Without this, any subroutine call would crash the game immediately
+    ld sp, $DFFF
 
-    ; --- LCD off for safe initialization ---
-    ld a, 0 
-    ld [rLCDC], a
 
-    ; --- Copy the enemy tile ---
-    ld de, enemy_tile
-    ld hl, $8000
-    ld bc, enemy_tile_end - enemy_tile
-    call memcopy
+    ; --- 2. Setup DMA Transfer ---
+    ; We cannot write to OAM (Sprite Memory) directly during gameplay
+    ; We must use a DMA transfer routine. This routine MUST run from HRAM (High RAM),
+    ; because the ROM/WRAM is inaccessible during the transfer
+    call InitDMA
 
-    ; --- Copy the player tile ---
-    ld de, player_tile
-    ld hl, $8010
-    ld bc, player_tile_end - player_tile
-    call memcopy
 
-    ; --- Initialize enemies ---
-    call init_enemies
+    ; --- 3. Initialize Memory & Subsystems ---
     
-    ; --- Clear OAM RAM ---
-    ld a, 0
-    ld b, 160 ; OAM RAM size (counter)
-    ld hl, _OAMRAM ; startaddress of OAM RAM
-clear_oam:
-    ld [hli], a ; copy 0 in each OAM byte
-    dec b 
-    jp nz, clear_oam ; if b not zero, repeat
+    ; Highscore / Save Memory
+    ; Checks if the SRAM contains valid data ("Magic Byte"). If not, it formats it
+    call init_highscore_memory
 
-    ; --- Initialize OAM sprite attributes ---
-    ld hl, _OAMRAM
-    call init_player_sprite
-    call init_enemy_sprites
+    ; Audio Driver
+    ; Resets sound registers and prepares the engine
+    call init_audio
 
-    ; --- LCD on ---
-    ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON ; constants : turn on LCD (bit 7) and background (bit 0) and object (bit 1) | bitwise OR
-    ld [rLCDC], a ; LCD Control Register
 
-    ; --- Set palettes ---
-    ld a, %11100100 ; set color palette
-    ld [rBGP], a ; Background Palette register
-    ld a, %11100100
-    ld [rOBP0], a ; Object Palette register     
+    ; --- 4. Enable VBlank Interrupt (THE HEARTBEAT) ---
+    ; We need the VBlank interrupt for two reasons:
+    ; 1. Music Stability: To play music at a constant speed regardless of game lag
+    ; 2. Power Saving: To use the 'halt' instruction, which waits for this interrupt
+    
+    ld a, IEF_VBLANK
+    ldh [rIE], a    ; Write to Interrupt Enable Register (Enable VBlank bit)
+    ei              ; Enable Global Interrupts (Master Switch ON)
 
-    ; --- Initialize variables ---
-    xor a
+
+    ; --- 5. Start Game State ---
+    ld a, STATE_TITLE_SCREEN
+    ld [wGameState], a
+
+    call init_title_screen
+
+
+    ; --- 6. Init Input Variables ---
+    xor a           
     ld [wCurKeys], a
-    ld [wNewKeys], a
-    ld [wPlayerX], a
-    ld [wPlayerY], a
+    ld [wNewKeys], a    
 
 
-; === Main Loop ===
+
+; ======================================================================================================
+; MAIN GAME LOOP
+; ======================================================================================================
 main_loop:
-    ; Update game logic (doesn't touch LCD registers)
+    
+    ; --- Read Input ---
+    ; Updates wCurKeys and wNewKeys
+    ; Must be called once per frame before state updates
     call update_keys
-    call update_player
+
+    ; --- State Machine ---
+    ; Check the current Game State ID and jump to the corresponding logic
+    ld a, [wGameState]
+
+    cp STATE_TITLE_SCREEN
+    jr z, .run_title_state
+
+    cp STATE_GAMEPLAY
+    jr z, .run_gameplay_state
+
+    cp STATE_UPGRADE_SCREEN
+    jr z, .run_upgrade_state
+
+    cp STATE_NAME_ENTRY
+    jr z, .run_name_entry_state
+
+    cp STATE_LEADERBOARD
+    jr z, .run_leaderboard_state
+
+    jr main_loop                ; Fallback (Safety Loop)
+
+
+    ; --- STATE: Title Screen ---
+.run_title_state:
+    call update_title_screen
+    jr main_loop
+
+
+    ; --- STATE: Gameplay ---
+.run_gameplay_state:
+    call update_gameplay_state
+    jr main_loop
+
+
+    ; --- STATE: Upgrade Screen ---
+.run_upgrade_state:
+    call update_upgrade_state
+    jr main_loop
+
+    ; --- STATE: Name Entry ---
+.run_name_entry_state:
+    call update_name_entry
+    jr main_loop
+
+    ; --- STATE: Leaderboard ---
+.run_leaderboard_state:
+    call update_leaderboard
+    jr main_loop
+
+
+
+; ======================================================================================================
+; INTERRUPT HANDLERS
+; ======================================================================================================
+VBlankHandler:
+; ======================================================================================================
+; TRIGGER: Automatic call every 16.7ms (Line 144 of Display)
+; PURPOSE: Handle tasks that MUST run at steady 60Hz (Audio, Timers)
+; ======================================================================================================
+
+    ; --- 1. CONTEXT SAVING (CRITICAL) ---
+    push af
+    push bc
+    push de
+    push hl
     
-    ; Wait for start of VBlank (new frame)
-.wait_vblank:
-    ld a, [rLY]
-    cp 144
-    jr c, .wait_vblank
-
-    ; Now we're in VBlank - safe to update LCD registers and OAM
-    call update_camera      ; Updates rSCX/rSCY
+    ; --- 2. CHECK SFX QUEUE (Mailbox) ---
+    ; Did the Main Loop request a sound?
+    ld a, [wPendingSFX]
+    and a
+    jr z, .no_sfx_request
     
-    ; Draw the player in OAM RAM
-    ld hl, _OAMRAM
-    call draw_player
+    ; --- HANDLE REQUEST ---
+    ; We are inside an interrupt, so no other interrupt can disturb us here
+    ; It is 100% safe to write to sound registers now
     
-    ; Draw enemies
-    ld hl, _OAMRAM + 4  ; Skip player sprite (4 bytes: Y, X, tile, attr)
-    call draw_enemies
-
-    jp main_loop          ; Infinite loop
-
-
-; === Functions ===
-
-; Copy bytes from one area to another.
-; @param de: Source
-; @param hl: Destination
-; @param bc: Length
-memcopy:
-    ld a, [de] ; copy tile from de to hl
-    ld [hli], a ; hl is auto-incremented
-    inc de
-    dec bc
-    ld a, b ; check if bc is zero (but in two steps because 16bit can't be checked directly)
-    or a, c ; if one of its non-zero, nz flag is set
-    jp nz, memcopy ; if not zero, repeat
-    ret ; return to where the function is called from
-
-; --- Wait for START button to be pressed ---
-wait_for_start:
-    ld a, [rDIV]
-    ld [wRandomSeed], a    ; Keep updating seed while waiting
+    push af             ; Save SFX ID (A) to stack
+    xor a
+    ld [wPendingSFX], a ; Clear the mailbox (Reset to 0) immediately
+    pop af              ; Restore SFX ID to A
     
-    ; Check for START button
-    ld a, $10              ; Select D-pad buttons
-    ld [rP1], a
-    ld a, [rP1]            ; Read twice for stable value
-    ld a, [rP1]
-    cpl                    ; Complement (pressed bits are now 1)
-    and $0F                ; Mask lower 4 bits
-    ld b, a                ; Save D-pad state
+    call play_sfx       ; Execute the REAL play function
     
-    ld a, $20              ; Select button inputs
-    ld [rP1], a
-    ld a, [rP1]            ; Read twice
-    ld a, [rP1]
-    cpl
-    and $0F
-    or b                   ; Combine with D-pad
-    and $08                ; Check START button (bit 3)
-    jr z, wait_for_start     ; If not pressed, keep waiting
+.no_sfx_request:
+
+    ; --- 3. UPDATE MUSIC ---
+    ; Ticks the music driver forward one frame.
+    call update_audio
     
-    ld a, $30              ; Deselect buttons
-    ld [rP1], a
+    ; --- 4. CONTEXT RESTORE ---
+    pop hl
+    pop de
+    pop bc
+    pop af
 
-    ret
-
-; --- Input Handling ---
-update_keys:
-  ; Poll half the controller
-  ld a, P1F_GET_BTN
-  call .onenibble
-  ld b, a ; B7-4 = 1; B3-0 = unpressed buttons
-
-  ; Poll the other half
-  ld a, P1F_GET_DPAD
-  call .onenibble
-  swap a ; A7-4 = unpressed directions; A3-0 = 1
-  xor a, b ; A = pressed buttons + directions
-  ld b, a ; B = pressed buttons + directions
-
-  ; And release the controller
-  ld a, P1F_GET_NONE
-  ldh [rP1], a
-
-  ; Combine with previous wCurKeys to make wNewKeys
-  ld a, [wCurKeys]
-  xor a, b ; A = keys that changed state
-  and a, b ; A = keys that changed to pressed
-  ld [wNewKeys], a
-  ld a, b
-  ld [wCurKeys], a
-  ret
-
-.onenibble
-  ldh [rP1], a ; switch the key matrix
-  call .knownret ; burn 10 cycles calling a known ret
-  ldh a, [rP1] ; ignore value while waiting for the key matrix to settle
-  ldh a, [rP1]
-  ldh a, [rP1] ; this read counts
-  or a, $F0 ; A7-4 = 1; A3-0 = unpressed keys
-.knownret
-  ret
-
-; === Tiles ===
-enemy_tile:
-    dw `00033000
-    dw `00322300
-    dw `03222230
-    dw `03222230
-    dw `00322300
-    dw `00033000
-    dw `00000000
-    dw `00000000
-enemy_tile_end:
-
-player_tile:
-    dw `00033000
-    dw `00311300
-    dw `03111130
-    dw `03131130
-    dw `03111130
-    dw `03111130
-    dw `00311300
-    dw `00033000
-player_tile_end:
+    ; --- 5. RETURN ---
+    reti
