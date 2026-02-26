@@ -53,7 +53,7 @@ DEF _SCRN1       EQU $9C00 ; $9C00->$9FFF
 DEF _SRAM        EQU $A000 ; $A000->$BFFF
 DEF _RAM         EQU $C000 ; $C000->$CFFF / $C000->$DFFF
 DEF _RAMBANK     EQU $D000 ; $D000->$DFFF
-DEF _OAMRAM      EQU $FE00 ; $FE00->$FE9F
+DEF _OAMRAM      EQU $C000 ; $FE00->$FE9F       ; Shadow OAM
 DEF _IO          EQU $FF00 ; $FF00->$FF7F,$FFFF
 DEF _AUD3WAVERAM EQU $FF30 ; $FF30->$FF3F
 DEF _HRAM        EQU $FF80 ; $FF80->$FFFE
@@ -78,8 +78,8 @@ DEF rRAMB        EQU $4000 ; $4000->$5fff - Bit 3 enables rumble (if present)
 ; --
 DEF rP1 EQU $FF00
 
-DEF P1F_5 EQU %00100000 ; P15 out port, set to 0 to get buttons
-DEF P1F_4 EQU %00010000 ; P14 out port, set to 0 to get dpad
+DEF P1F_5 EQU %00100000 ; P15 out port, set to 0 to get dpad
+DEF P1F_4 EQU %00010000 ; P14 out port, set to 0 to get buttons
 DEF P1F_3 EQU %00001000 ; P13 in port
 DEF P1F_2 EQU %00000100 ; P12 in port
 DEF P1F_1 EQU %00000010 ; P11 in port
